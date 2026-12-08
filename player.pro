@@ -1,0 +1,20 @@
+TEMPLATE = app
+CONFIG += console
+CONFIG -= app_bundle
+CONFIG -= qt
+
+SOURCES += \
+    main.cpp \
+    videodecoder.cpp \
+    sdlvideooutput.cpp \
+    player.cpp
+
+INCLUDEPATH += D:\hh-code\QtWorkSpace\ffmpeg-4.2.1-win32-dev\include  \
+               D:\hh-code\QtWorkSpace\SDL2-2.0.10\include
+LIBS += D:\hh-code\QtWorkSpace\ffmpeg-4.2.1-win32-dev\lib\*.lib     \
+        D:\hh-code\QtWorkSpace\SDL2-2.0.10\lib\x86\*.lib
+
+HEADERS += \
+    videodecoder.h \
+    sdlvideooutput.h \
+    player.h
