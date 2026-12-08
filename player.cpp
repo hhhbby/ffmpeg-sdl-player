@@ -1,7 +1,9 @@
 ﻿#include "player.h"
 
 Player::Player():
-    paused_(false)
+    paused_(false),
+    clockBasePts_(AV_NOPTS_VALUE),
+    lastPresentedPts_(AV_NOPTS_VALUE)
 {
 }
 
@@ -19,41 +21,70 @@ int Player::run(const char *filename)
         return -2;
     }
 
-    int64_t originPts = AV_NOPTS_VALUE;
+    int64_t beginPts = AV_NOPTS_VALUE;  // 记住片头，按左键时不能跳到它之前
+
     while (true)
     {
         const AVFrame& frame = decoder_.currentFrame();
-        const int64_t pts = firstframe.best_effort_timestamp;
+        const int64_t pts = frame.best_effort_timestamp;
         double targetSeconds = 0;
         if (pts != AV_NOPTS_VALUE) {
-            if (originPts == AV_NOPTS_VALUE)
+            if (beginPts == AV_NOPTS_VALUE)
             {
-                originPts = pts;
+                beginPts = pts;
+                clockBasePts_ = pts;
                 start_ = Clock::now();
             }
-            targetSeconds = (pts - originPts) * av_q2d(decoder_.timeBase());
+            targetSeconds = (pts - clockBasePts_) * av_q2d(decoder_.timeBase());
         }
-        if (waitFrame(targetSeconds))
+        Action a = waitFrame(targetSeconds);
+        if (a == Action::Present)
         {
-
-            if (output_.present(frame) < 0)
+            const AVFrame& targetFrame = decoder_.currentFrame();
+            if (output_.present(targetFrame) < 0)
             {
                 av_log(NULL, AV_LOG_INFO, "error：%s\n", SDL_GetError());
                 return -3;
             }
-        }
-        else {  // quit
+            if (targetFrame.best_effort_timestamp != AV_NOPTS_VALUE)
+                lastPresentedPts_ = targetFrame.best_effort_timestamp;
+        } else if (a == Action::Quit){  // quit
             return 0;
+        } else if (lastPresentedPts_ == AV_NOPTS_VALUE)
+            continue;   // 如果还没显示过有效帧，就忽略这次方向键
+        else {
+            const int64_t step = av_rescale_q(5, av_make_q(1, 1), decoder_.timeBase());
+            const int64_t targetPts = (a == Action::SeekForward)
+                ? lastPresentedPts_ + step
+                : std::max(beginPts, lastPresentedPts_ - step);
+            ret = decoder_.seekToPts(targetPts);
+            if (ret == AVERROR_EOF)
+                ;  // 第一版约定：向右跳过片尾，按播放结束处理
+            else if (ret < 0)
+                return ret;
+            const AVFrame& targetFrame = decoder_.currentFrame();
+            if (output_.present(targetFrame) < 0)
+                return -3;
+
+            // seekToPts() 成功，而且目标帧已经 present() 成功
+            lastPresentedPts_ = targetFrame.best_effort_timestamp;
+            clockBasePts_ = lastPresentedPts_;
+            start_ = Clock::now();
+
+            if (paused_)
+                pauseStart_ = start_;
         }
 
         ret = decoder_.readNextFrame();
+        if (ret == AVERROR_EOF)
+            break;
         if (ret < 0)
             return ret;
     }
     return 0;
 }
 
-bool Player::waitFrame(double targetSeconds)
+Player::Action Player::waitFrame(double targetSeconds)
 {
     while (true)
     {
@@ -62,6 +93,7 @@ bool Player::waitFrame(double targetSeconds)
         {
             double elapsedSeconds = std::chrono::duration<double>(Clock::now() - start_).count();
             double remainingMs = (targetSeconds - elapsedSeconds) * 1000.0;
+            av_log(NULL, AV_LOG_INFO, "remainingMs = %lf\n", remainingMs);
             if (remainingMs <= 0)
                 timeoutMs = 0;
             else
@@ -71,24 +103,49 @@ bool Player::waitFrame(double targetSeconds)
         SDL_Event event;
         if (SDL_WaitEventTimeout(&event, timeoutMs) == 1)
         {
-            av_log(NULL, AV_LOG_INFO, "timeoutMs:%d, event:%d\n",timeoutMs,  event.type);
+//            av_log(NULL, AV_LOG_INFO, "timeoutMs:%d, event:%d\n",timeoutMs,  event.type);
             if (event.type == SDL_QUIT)
-                return false;
-            else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_SPACE && event.key.repeat == 0)
+                return Action::Quit;
+            else if (event.type == SDL_KEYDOWN )
             {
-                const Clock::time_point now = Clock::now();
-                if (!paused_)
-                {
-                    pauseStart_ = now;
-                } else{
-                    start_ += (now - pauseStart_);
+                switch (event.key.keysym.sym) {
+                case SDLK_LEFT:  return Action::SeekBackward;
+                case SDLK_RIGHT: return Action::SeekForward;
+                case SDLK_SPACE: handleKeyInput(event); break;
                 }
-                paused_ = !paused_;
             }
-        } else if (!paused_){    // timeout and no new event
-            return true;
+        } else if (timeoutMs == 0){    // no new event and remainingMs <= 0
+            return Action::Present;
         }
     }
+}
+
+void Player::handleKeyInput(const SDL_Event &e)
+{
+    if (e.key.repeat != 0)
+        return;
+
+    SDL_Keycode sym = e.key.keysym.sym;
+    if (sym == SDLK_SPACE) {
+        const Clock::time_point now = Clock::now();
+        if (!paused_)
+        {
+            pauseStart_ = now;
+        } else{
+            start_ += (now - pauseStart_);
+        }
+        paused_ = !paused_;
+    }/* else if (sym == SDLK_LEFT) {
+        int64_t targetPts = lastPresentedPts_ - av_rescale_q(5, av_make_q(1, 1), decoder_.timeBase());
+//        if (targetPts < )
+
+        decoder_.seekToPts(targetPts);
+//        start_ += Clock::duration(5);
+    } else if (sym == SDLK_RIGHT) {
+        int64_t targetPts = lastPresentedPts_ + av_rescale_q(5, av_make_q(1, 1), decoder_.timeBase());
+        decoder_.seekToPts(targetPts);
+//        start_ -= Clock::duration(5);
+    }*/
 }
 
 Player::~Player()

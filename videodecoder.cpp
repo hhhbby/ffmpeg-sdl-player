@@ -85,6 +85,23 @@ int VideoDecoder::open(const char* filename)
     return ret;
 }
 
+int VideoDecoder::seekToPts(int64_t targetPts)
+{
+    int ret = av_seek_frame(format_ctx_, video_index_, targetPts, AVSEEK_FLAG_BACKWARD);
+    if (ret < 0)
+        return ret;
+    avcodec_flush_buffers(codec_ctx_);
+    drained_ = false;
+
+    while ((ret = readNextFrame()) == 0) {
+        const int64_t pts = frame_->best_effort_timestamp;
+        if (pts != AV_NOPTS_VALUE && pts >= targetPts)
+            return 0;
+    }
+
+    return ret;  // 到文件末尾仍没有目标帧，或读取失败
+}
+
 int VideoDecoder::openImpl(const char *filename)
 {
     int ret = avformat_open_input(&format_ctx_, filename, nullptr, nullptr);

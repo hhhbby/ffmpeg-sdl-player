@@ -17,6 +17,7 @@ public:
     const AVFrame& currentFrame();
     AVRational timeBase() const;
     int open(const char* filename);
+    int seekToPts(int64_t targetPts);
 
 private:
     int openImpl(const char* filename);
