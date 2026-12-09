@@ -1,5 +1,127 @@
 ﻿#include "player.h"
 
+#include "sdlaudiooutput.h"
+#include "audiodecoder.h"
+extern "C"{
+#include "libswresample/swresample.h"
+}
+int audioTest(const char* filename)
+{
+    AudioDecoder decoder;
+    int ret = decoder.open(filename);
+    if (ret < 0)
+        return ret;
+
+    ret = decoder.readNextFrame();
+    if (ret < 0)
+        return ret;
+
+    const AVFrame& frame = decoder.currentFrame();
+    const char* formatName = av_get_sample_fmt_name(
+        static_cast<AVSampleFormat>(frame.format));
+
+    if (frame.sample_rate <= 0)
+        return AVERROR_INVALIDDATA;
+
+    const double durationMs =
+        1000.0 * frame.nb_samples / frame.sample_rate;
+
+    std::printf("采样率：%d Hz，声道数：%d，格式：%s\n"
+                "每声道采样数：%d，帧时长：%.3f ms\n",
+                frame.sample_rate, frame.channels,
+                formatName ? formatName : "unknown",
+                frame.nb_samples, durationMs);
+    SwrContext* swr_ctx = nullptr;
+    int64_t in_ch_layout = frame.channel_layout;
+    if (in_ch_layout == 0)
+        in_ch_layout = av_get_default_channel_layout(frame.channels);
+    if (in_ch_layout == 0)
+        return AVERROR(EINVAL);
+    int in_sample_fmt = frame.format;
+    int in_sample_rate = frame.sample_rate;
+    swr_ctx = swr_alloc_set_opts(nullptr, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16,  in_sample_rate,
+                                in_ch_layout, static_cast<AVSampleFormat>(in_sample_fmt), in_sample_rate,
+                                    0, nullptr);
+    if (swr_ctx == nullptr)
+        return AVERROR(ENOMEM);
+    ret = swr_init(swr_ctx);
+    if (ret < 0)
+        return ret;
+    AVFrame* outFrame = av_frame_alloc();
+    if (!outFrame)
+        return AVERROR(ENOMEM);
+    outFrame->channels = av_get_channel_layout_nb_channels(AV_CH_LAYOUT_STEREO);
+//    outFrame->channel_layout = AV_CH_LAYOUT_STEREO;
+    outFrame->format = AV_SAMPLE_FMT_S16;
+    outFrame->sample_rate = in_sample_rate;
+    // 本次最多可能输出多少个采样，单位是“每声道”
+    const int capacity = swr_get_out_samples(swr_ctx, frame.nb_samples);
+    outFrame->nb_samples = capacity;
+
+    ret = av_frame_get_buffer(outFrame, 0);
+    if (ret < 0)
+        return ret;
+
+    FILE* fp = fopen("out.pcm", "wb");
+    // ffplay -f s16le -ar 48000 -ac 2 out.pcm
+    while (true)
+    {
+        const uint8_t* inputPlanes[2] = {
+            frame.extended_data[0],
+            frame.extended_data[1]
+        };
+        ret = swr_convert(swr_ctx, outFrame->data, capacity, inputPlanes, frame.nb_samples);
+        if (ret < 0)
+            return ret;
+        outFrame->nb_samples = ret;
+        const size_t bytes = static_cast<size_t>(ret) * 2 * sizeof(int16_t);
+        std::printf("每声道输入 %d，实际输出 %d，有效字节 %zu\n",
+                    capacity, ret, bytes);
+        int n = fwrite(outFrame->data[0], 1, bytes, fp);
+        if (n != bytes)
+            return -10;
+        if (decoder.readNextFrame() != 0)
+            return -11;
+    }
+    return 0;
+}
+
+int testSDLAudioOutPut()
+{
+    FILE* fp = fopen("out.pcm", "rb");
+    if (!fp)
+        return -10;
+    SdlAudioOutput output;
+    if (output.open(48000, 2) != 0)
+        return -15;
+
+
+    output.setPaused(false);
+    int ret = 0;
+    while (true)
+    {
+        uint8_t pcm[4096]{};
+        int n =fread(pcm, 1, 4096, fp);
+        if (n > 0)
+        {
+            while (19200 < output.queuedBytes())
+                SDL_Delay(5);
+            output.queue(pcm, n);
+        }
+        if (n < 4096) {
+            ret = ferror(fp);
+            if (ret)
+                break;
+            ret = feof(fp);
+            if (ret)
+                break;
+        }
+    }
+    while (output.queuedBytes() > 0)
+        SDL_Delay(5);
+    return ret;
+}
+
 int main(int argc, char** argv)
 {
 //    av_log(NULL, AV_LOG_INFO, "av_log\n");
@@ -9,8 +131,10 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
-
-    Player player;
-    return player.run(argv[1]);
+    return testSDLAudioOutPut();
+//    return audioTest(argv[1]);
+//    Player player;
+//    return player.run(argv[1]);
+    return 0;
 
 }

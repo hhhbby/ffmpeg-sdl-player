@@ -6,13 +6,13 @@ extern "C" {
 #include <libavutil/frame.h>
 }
 
-class SdlVideoOutput
+#include "noncopyable.h"
+
+class SdlVideoOutput : noncopable
 {
 public:
     SdlVideoOutput();
     ~SdlVideoOutput();
-    SdlVideoOutput(const SdlVideoOutput&) = delete;
-    SdlVideoOutput& operator=(const SdlVideoOutput&) = delete;
     int open(const char* title, int width, int height);
     int present(const AVFrame& frame);
 private:

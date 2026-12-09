@@ -38,14 +38,17 @@ int Player::run(const char *filename)
             targetSeconds = (pts - clockBasePts_) * av_q2d(decoder_.timeBase());
         }
         Action a = waitFrame(targetSeconds);
+
         if (a == Action::Present)
         {
             const AVFrame& targetFrame = decoder_.currentFrame();
-            if (output_.present(targetFrame) < 0)
+            ret = output_.present(targetFrame);
+            if (ret < 0)
             {
                 av_log(NULL, AV_LOG_INFO, "error：%s\n", SDL_GetError());
-                return -3;
+                return ret;
             }
+
             if (targetFrame.best_effort_timestamp != AV_NOPTS_VALUE)
                 lastPresentedPts_ = targetFrame.best_effort_timestamp;
         } else if (a == Action::Quit){  // quit
@@ -59,12 +62,16 @@ int Player::run(const char *filename)
                 : std::max(beginPts, lastPresentedPts_ - step);
             ret = decoder_.seekToPts(targetPts);
             if (ret == AVERROR_EOF)
-                ;  // 第一版约定：向右跳过片尾，按播放结束处理
+                ;
             else if (ret < 0)
                 return ret;
             const AVFrame& targetFrame = decoder_.currentFrame();
-            if (output_.present(targetFrame) < 0)
-                return -3;
+            ret = output_.present(targetFrame);
+            if (ret < 0)
+            {
+                av_log(NULL, AV_LOG_INFO, "error：%s\n", SDL_GetError());
+                return ret;
+            }
 
             // seekToPts() 成功，而且目标帧已经 present() 成功
             lastPresentedPts_ = targetFrame.best_effort_timestamp;
@@ -77,8 +84,8 @@ int Player::run(const char *filename)
 
         ret = decoder_.readNextFrame();
         if (ret == AVERROR_EOF)
-            break;
-        if (ret < 0)
+            continue;
+        else if (ret < 0)
             return ret;
     }
     return 0;

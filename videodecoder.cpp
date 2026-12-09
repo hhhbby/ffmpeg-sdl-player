@@ -5,7 +5,7 @@
 //    static char errBuf[1024] = {0};
 //    av_err2str();
 //}
-char av_error[AV_ERROR_MAX_STRING_SIZE] = { 0 };
+static char av_error[AV_ERROR_MAX_STRING_SIZE] = { 0 };
 #define av_my_err2str(errnum) av_make_error_string(av_error, AV_ERROR_MAX_STRING_SIZE, errnum)
 //                           av_make_error_string((char[AV_ERROR_MAX_STRING_SIZE]){0}, AV_ERROR_MAX_STRING_SIZE, errnum)
 

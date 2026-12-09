@@ -5,13 +5,13 @@ extern "C"{
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 }
-class VideoDecoder {
+
+#include "noncopyable.h"
+
+class VideoDecoder : noncopable {
 public:
     VideoDecoder();
     ~VideoDecoder();
-
-    VideoDecoder(const VideoDecoder&) = delete;
-    VideoDecoder& operator=(const VideoDecoder&) = delete;
 
     int readNextFrame();
     const AVFrame& currentFrame();
