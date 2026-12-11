@@ -9,7 +9,8 @@ SOURCES += \
     sdlvideooutput.cpp \
     player.cpp \
     audiodecoder.cpp \
-    sdlaudiooutput.cpp
+    sdlaudiooutput.cpp \
+    audioconverter.cpp
 
 INCLUDEPATH += D:\hh-code\QtWorkSpace\ffmpeg-4.2.1-win32-dev\include  \
                D:\hh-code\QtWorkSpace\SDL2-2.0.10\include
@@ -22,4 +23,5 @@ HEADERS += \
     player.h \
     audiodecoder.h \
     sdlaudiooutput.h \
-    noncopyable.h
+    noncopyable.h \
+    audioconverter.h

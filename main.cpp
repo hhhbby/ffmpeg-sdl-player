@@ -2,9 +2,8 @@
 
 #include "sdlaudiooutput.h"
 #include "audiodecoder.h"
-extern "C"{
-#include "libswresample/swresample.h"
-}
+#include "audioconverter.h"
+
 int audioTest(const char* filename)
 {
     AudioDecoder decoder;
@@ -86,6 +85,57 @@ int audioTest(const char* filename)
     return 0;
 }
 
+int audioTest2(const char* filename)
+{
+    AudioDecoder decoder;
+    int ret = decoder.open(filename);
+    if (ret < 0)
+        return ret;
+
+    ret = decoder.readNextFrame();
+    if (ret < 0)
+        return ret;
+
+    const AVFrame& frame = decoder.currentFrame();
+    const char* formatName = av_get_sample_fmt_name(
+        static_cast<AVSampleFormat>(frame.format));
+
+    if (frame.sample_rate <= 0)
+        return AVERROR_INVALIDDATA;
+
+    const double durationMs =
+        1000.0 * frame.nb_samples / frame.sample_rate;
+
+    std::printf("采样率：%d Hz，声道数：%d，格式：%s\n"
+                "每声道采样数：%d，帧时长：%.3f ms\n",
+                frame.sample_rate, frame.channels,
+                formatName ? formatName : "unknown",
+                frame.nb_samples, durationMs);
+
+    AudioConverter converter;
+    ret = converter.open(frame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, frame.sample_rate);
+    if (ret < 0)
+        return ret;
+    // ffplay -f s16le -ar 48000 -ac 2 out.pcm
+    FILE* fp = fopen("2_audioTestout.pcm", "wb");
+    while (true)
+    {
+        ret = converter.convert(frame);
+        if (ret < 0)
+            return ret;
+        const AVFrame& outFrame = converter.currentFrame();
+        const size_t bytes = static_cast<size_t>(outFrame.nb_samples) * 2 * sizeof(int16_t);
+        std::printf("每声道输入 %d，实际输出 %d，有效字节 %zu\n",
+                    frame.nb_samples, outFrame.nb_samples, bytes);
+        int n = fwrite(outFrame.data[0], 1, bytes, fp);
+        if (n != bytes)
+            return -10;
+        if (decoder.readNextFrame() != 0)
+            return -11;
+    }
+    return 0;
+}
+
 int testSDLAudioOutPut()
 {
     FILE* fp = fopen("out.pcm", "rb");
@@ -122,6 +172,55 @@ int testSDLAudioOutPut()
     return ret;
 }
 
+
+int testAudio(const char*filename)
+{
+    AudioDecoder decoder;
+    int ret = decoder.open(filename);
+    if (ret < 0)
+        return ret;
+
+    ret = decoder.readNextFrame();
+    if (ret < 0)
+        return ret;
+
+    const AVFrame& firstFrame = decoder.currentFrame();
+
+    AudioConverter converter;
+    ret = converter.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
+
+    SdlAudioOutput output;
+    // TODO:change para to outFrame's para
+    if (output.open(firstFrame.sample_rate, firstFrame.channels) != 0)
+        return -15;
+
+
+    output.setPaused(false);
+
+    while (true)
+    {
+        const AVFrame &frame = decoder.currentFrame();
+        ret = converter.convert(frame);
+        if (ret != 0)
+            return ret;
+        const AVFrame &convertedFrame = converter.currentFrame();
+
+
+        while (19200 < output.queuedBytes())
+            SDL_Delay(5);
+
+//        printf("convertedFrame.data[0]:%s\n", convertedFrame.data[0]);
+        int n = convertedFrame.nb_samples * convertedFrame.channels *
+                av_get_bytes_per_sample(static_cast<AVSampleFormat>(convertedFrame.format)) ;
+        output.queue(convertedFrame.data[0], n);
+        ret = decoder.readNextFrame();
+        if (ret < 0)
+            break;
+    }
+    while (output.queuedBytes() > 0)
+        SDL_Delay(5);
+    return ret;
+}
 int main(int argc, char** argv)
 {
 //    av_log(NULL, AV_LOG_INFO, "av_log\n");
@@ -131,8 +230,9 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
-    return testSDLAudioOutPut();
-//    return audioTest(argv[1]);
+//    return audioTest2(argv[1]);
+    return testAudio(argv[1]);
+//    return testSDLAudioOutPut();
 //    Player player;
 //    return player.run(argv[1]);
     return 0;
