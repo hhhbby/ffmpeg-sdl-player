@@ -3,6 +3,7 @@
 #include "sdlaudiooutput.h"
 #include "audiodecoder.h"
 #include "audioconverter.h"
+#include "demuxer.h"
 
 int audioTest(const char* filename)
 {
@@ -252,6 +253,33 @@ int testAudio(const char*filename)
         SDL_Delay(5);
     return ret;
 }
+
+int testDemuxer(const char *filename)
+{
+    Demuxer demuxer;
+    int ret = demuxer.open(filename);
+    if (ret < 0)
+        return ret;
+    AVPacket *packet = av_packet_alloc();
+    if (!packet)
+    {
+        return AVERROR(ENOMEM);
+    }
+    while ((ret = demuxer.readPacket(packet)) == 0)
+    {
+        av_log(nullptr, AV_LOG_INFO, "new packet:pts:%lld, dts:%lld, size:%d, streamIdx:%d\n",packet->pts,
+               packet->dts,
+               packet->size,
+               packet->stream_index);
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
+
+    if (ret == AVERROR_EOF)
+        return 0;
+    return ret;
+}
 int main(int argc, char** argv)
 {
 //    av_log(NULL, AV_LOG_INFO, "av_log\n");
@@ -261,7 +289,10 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
+
+    return testDemuxer(argv[1]);
 //    return audioTest2(argv[1]);
+
     int ret = testAudio(argv[1]);
     if (ret == AVERROR_EOF)
         return 0;

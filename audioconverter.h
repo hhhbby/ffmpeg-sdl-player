@@ -9,7 +9,7 @@ extern "C"{
 
 //swr_alloc_set_opts(SwrContext *s, int64_t out_ch_layout, AVSampleFormat out_sample_fmt, int out_sample_rate, int64_t in_ch_layout, AVSampleFormat in_sample_fmt, int in_sample_rate, int log_offset, void *log_ctx)
 
-class AudioConverter : noncopable
+class AudioConverter : noncopyable
 {
 public:
     AudioConverter();

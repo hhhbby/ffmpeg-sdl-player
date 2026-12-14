@@ -8,7 +8,7 @@ extern "C" {
 
 #include "noncopyable.h"
 
-class SdlVideoOutput : noncopable
+class SdlVideoOutput : noncopyable
 {
 public:
     SdlVideoOutput();

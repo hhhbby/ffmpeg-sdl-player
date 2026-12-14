@@ -4,7 +4,7 @@
 #include <SDL.h>
 #include "noncopyable.h"
 
-class SdlAudioOutput : noncopable
+class SdlAudioOutput : noncopyable
 {
 public:
     SdlAudioOutput();

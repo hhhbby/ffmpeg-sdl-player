@@ -8,7 +8,7 @@ extern "C"{
 
 #include "noncopyable.h"
 
-class VideoDecoder : noncopable {
+class VideoDecoder : noncopyable {
 public:
     VideoDecoder();
     ~VideoDecoder();

@@ -8,7 +8,7 @@ extern "C"{
 
 #include "noncopyable.h"
 
-class AudioDecoder : noncopable {
+class AudioDecoder : noncopyable {
 public:
     AudioDecoder();
     ~AudioDecoder();

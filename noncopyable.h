@@ -1,13 +1,13 @@
 ﻿#ifndef NONCOPYABLE_H
 #define NONCOPYABLE_H
 
-class noncopable {
+class noncopyable {
 protected:
-    noncopable() = default;
-    ~noncopable() = default;
+    noncopyable() = default;
+    ~noncopyable() = default;
 private:
-    noncopable(const noncopable&) = delete;
-    noncopable& operator=(const noncopable&) = delete;
+    noncopyable(const noncopyable&) = delete;
+    noncopyable& operator=(const noncopyable&) = delete;
 };
 
 #endif // NONCOPYABLE_H
