@@ -16,6 +16,7 @@ public:
     ~AudioConverter();
     int open(const AVFrame &firstFrame, int64_t outLayout, AVSampleFormat outFormat, int outSampleRate);
     int convert(const AVFrame &inFrame);
+    int flush();
     const AVFrame& currentFrame() const;
 private:
     void close() noexcept;

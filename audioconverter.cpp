@@ -71,6 +71,11 @@ if (need > outCapacity_) {  av_frame_unref + 重设字段 + av_frame_get_buffer 
     return 0;
 }
 
+int AudioConverter::flush()
+{
+    return swr_convert(swr_, outFrame_->data, outCapacity_, nullptr, 0);
+}
+
 const AVFrame &AudioConverter::currentFrame() const
 {
     return *outFrame_;
