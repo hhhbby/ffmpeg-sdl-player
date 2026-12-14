@@ -187,13 +187,19 @@ int testAudio(const char*filename)
     const AVFrame& firstFrame = decoder.currentFrame();
 
     AudioConverter converter;
-    ret = converter.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
-
+    ret = converter.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, 48000);
+    if (ret < 0)
+        return ret;
     SdlAudioOutput output;
-    // TODO:change para to outFrame's para
-    if (output.open(firstFrame.sample_rate, firstFrame.channels) != 0)
+    // After converter.open(), the frame parameter has been set
+    const AVFrame& outFrame = converter.currentFrame();
+    if (output.open(outFrame.sample_rate, outFrame.channels) != 0)
         return -15;
 
+    // 100ms 音频对应数据的字节数
+    const Uint32 maxQueuedBytes  = av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
+                                * outFrame.channels
+                                * outFrame.sample_rate / 10;
 
     output.setPaused(false);
 
@@ -206,16 +212,41 @@ int testAudio(const char*filename)
         const AVFrame &convertedFrame = converter.currentFrame();
 
 
+
+        while (maxQueuedBytes < output.queuedBytes())
+            SDL_Delay(5);
+
+//        printf("convertedFrame.data[0]:%s\n", convertedFrame.data[0]);
+        int n = convertedFrame.nb_samples * convertedFrame.channels *
+                av_get_bytes_per_sample(static_cast<AVSampleFormat>(convertedFrame.format)) ;
+        ret = output.queue(convertedFrame.data[0], n);
+        if (ret < 0)
+            return ret;
+        ret = decoder.readNextFrame();
+        if (ret < 0)
+            break;
+    }
+    if (ret != AVERROR_EOF)
+        return ret;
+    while (true)
+    {
+        ret = converter.flush();
+        if (ret < 0)
+            return ret;
+        if (ret == 0)
+            break;
+        const AVFrame &convertedFrame = converter.currentFrame();
+
         while (19200 < output.queuedBytes())
             SDL_Delay(5);
 
 //        printf("convertedFrame.data[0]:%s\n", convertedFrame.data[0]);
         int n = convertedFrame.nb_samples * convertedFrame.channels *
                 av_get_bytes_per_sample(static_cast<AVSampleFormat>(convertedFrame.format)) ;
-        output.queue(convertedFrame.data[0], n);
-        ret = decoder.readNextFrame();
+        ret = output.queue(convertedFrame.data[0], n);
         if (ret < 0)
-            break;
+            return ret;
+
     }
     while (output.queuedBytes() > 0)
         SDL_Delay(5);
@@ -231,7 +262,10 @@ int main(int argc, char** argv)
         return -1;
     }
 //    return audioTest2(argv[1]);
-    return testAudio(argv[1]);
+    int ret = testAudio(argv[1]);
+    if (ret == AVERROR_EOF)
+        return 0;
+    return ret;
 //    return testSDLAudioOutPut();
 //    Player player;
 //    return player.run(argv[1]);

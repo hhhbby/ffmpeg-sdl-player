@@ -59,7 +59,7 @@ int SdlVideoOutput::present(const AVFrame &frame)
 int SdlVideoOutput::openImpl(const char* title, int width, int height)
 {
     int ret = 0;
-    ret = SDL_Init(SDL_INIT_VIDEO);
+    ret = SDL_InitSubSystem(SDL_INIT_VIDEO);
     if (ret < 0)
         return ret;
     sdl_initilized_ = true;
@@ -97,7 +97,7 @@ void SdlVideoOutput::close()
     }
     if (sdl_initilized_)
     {
-        SDL_Quit();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
     width_ = 0;
     height_ = 0;

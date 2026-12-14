@@ -19,6 +19,7 @@ public:
     int flush();
     const AVFrame& currentFrame() const;
 private:
+    int ensureCapacity(int needSamples);
     void close() noexcept;
     int openImpl(const AVFrame& firstFrame, int64_t outLayout, AVSampleFormat outFormat, int outSampleRate);
     SwrContext *swr_;

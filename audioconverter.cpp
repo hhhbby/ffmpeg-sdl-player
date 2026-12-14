@@ -53,6 +53,12 @@ int AudioConverter::open(const AVFrame &firstFrame, int64_t outLayout, AVSampleF
 
 int AudioConverter::convert(const AVFrame &inFrame)
 {
+    int needSamples = swr_get_out_samples(swr_, inFrame.nb_samples);
+    if (needSamples < 0)
+        return needSamples;
+    int ret = ensureCapacity(needSamples);
+    if (ret < 0)
+        return ret;
     const uint8_t** planes = const_cast<const uint8_t**>(inFrame.extended_data);
     /*
 int ret = av_frame_make_writable(outFrame_);   // 可选，单帧独占时不会复制
@@ -60,7 +66,7 @@ const int need = swr_get_out_samples(swr_, in.nb_samples);
 if (need < 0) return need;
 if (need > outCapacity_) {  av_frame_unref + 重设字段 + av_frame_get_buffer  }
     */
-    int ret = swr_convert(swr_, outFrame_->data, outCapacity_,
+    ret = swr_convert(swr_, outFrame_->data, outCapacity_,
                                 planes, inFrame.nb_samples);
     if (ret < 0)
     {
@@ -73,12 +79,36 @@ if (need > outCapacity_) {  av_frame_unref + 重设字段 + av_frame_get_buffer 
 
 int AudioConverter::flush()
 {
-    return swr_convert(swr_, outFrame_->data, outCapacity_, nullptr, 0);
+    int ret = swr_convert(swr_, outFrame_->data, outCapacity_, nullptr, 0);
+    if (ret < 0)
+        return ret;
+
+    outFrame_->nb_samples = ret;
+    return ret;
 }
 
 const AVFrame &AudioConverter::currentFrame() const
 {
     return *outFrame_;
+}
+
+int AudioConverter::ensureCapacity(int needSamples)
+{
+    if (needSamples <= outCapacity_)
+        return 0;
+    av_frame_unref(outFrame_);
+    // reset outCapacity_
+    outCapacity_ = 0;
+    outFrame_->format = outFormat_;
+    outFrame_->channels = outChannels_;
+    outFrame_->channel_layout = outLayout_;
+    outFrame_->nb_samples = needSamples;
+    outFrame_->sample_rate = outSampleRate_;
+    int ret = av_frame_get_buffer(outFrame_, 0);
+    if (ret < 0)
+        return ret;
+    outCapacity_ = needSamples;
+    return ret;
 }
 
 void AudioConverter::close() noexcept
@@ -130,16 +160,18 @@ int AudioConverter::openImpl(const AVFrame &firstFrame, int64_t outLayout, AVSam
     outFrame_ = av_frame_alloc();
     if (!outFrame_)
         return AVERROR(ENOMEM);
-    outFrame_->channels = outChannels_;
-    outFrame_->channel_layout = outLayout_;
-    outFrame_->sample_rate = outSampleRate_;
-    outFrame_->format = outFormat_;
+//    outFrame_->channels = outChannels_;
+//    outFrame_->channel_layout = outLayout_;
+//    outFrame_->sample_rate = outSampleRate_;
+//    outFrame_->format = outFormat_;
 
     // 本次最多可能输出多少个采样，单位是“每声道”
-    outCapacity_ = swr_get_out_samples(swr_, firstFrame.nb_samples);
-    outFrame_->nb_samples = outCapacity_;
-
-    ret = av_frame_get_buffer(outFrame_, 0);
+    int needSamples = swr_get_out_samples(swr_, firstFrame.nb_samples);
+    if (needSamples < 0)
+        return needSamples;
+//    outFrame_->nb_samples = outCapacity_;
+//    ret = av_frame_get_buffer(outFrame_, 0);
+    ret = ensureCapacity(needSamples);
     if (ret < 0)
         return ret;
     return 0;
