@@ -4,6 +4,7 @@
 #include "audiodecoder.h"
 #include "audioconverter.h"
 #include "demuxer.h"
+#include "videodecoder2.h"
 
 int audioTest(const char* filename)
 {
@@ -173,7 +174,6 @@ int testSDLAudioOutPut()
     return ret;
 }
 
-
 int testAudio(const char*filename)
 {
     AudioDecoder decoder;
@@ -280,6 +280,118 @@ int testDemuxer(const char *filename)
         return 0;
     return ret;
 }
+
+extern "C"{
+#include <libavutil/pixdesc.h>  // for av_get_pix_fmt_name
+}
+int processVideoPacket(VideoDecoder2& vd2,AVPacket* packet)
+{
+    int ret = vd2.sendPacket(packet);
+    if (ret < 0)
+        return ret;
+    while (true)
+    {
+        ret = vd2.receiveFrame();
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
+        {
+            break;
+        } else if (ret < 0)
+        {
+            return ret;
+        }
+        const AVFrame& frame = vd2.currentFrame();
+
+        av_log(nullptr, AV_LOG_INFO, "new frame:width:%d, height:%d, pix_fmt:%s\n",
+               frame.width,
+               frame.height,
+               av_get_pix_fmt_name(static_cast<AVPixelFormat>(frame.format)));
+    }
+    return 0;
+}
+
+// play video
+
+static char title[] = "2026/12/15";
+int processVideoPacket2(SdlVideoOutput &output, VideoDecoder2 &vd2,AVPacket* packet)
+{
+    int ret = vd2.sendPacket(packet);
+    if (ret < 0)
+        return ret;
+    while (true)
+    {
+        ret = vd2.receiveFrame();
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
+        {
+            break;
+        } else if (ret < 0)
+        {
+            return ret;
+        }
+        const AVFrame& frame = vd2.currentFrame();
+        if (!output.initilezed())
+        {
+            ret = output.open(title, frame.width, frame.height);
+            if (ret < 0)
+                return ret;
+        }
+        ret = output.present(frame);
+        if (ret < 0)
+            return ret;
+
+//        av_log(nullptr, AV_LOG_INFO, "new frame:width:%d, height:%d, pix_fmt:%s\n",
+//               frame.width,
+//               frame.height,
+//               av_get_pix_fmt_name(static_cast<AVPixelFormat>(frame.format)));
+    }
+    return 0;
+}
+
+// use diffrent processVideoPacket to determine whether SdlVideoOutput should be tested
+int testDemuxerVD2(const char *filename)
+{
+    Demuxer demuxer;
+    int ret = demuxer.open(filename);
+    if (ret < 0)
+        return ret;
+    VideoDecoder2 vd2;
+    ret = vd2.open(demuxer.videoStream());
+    if (ret < 0)
+        return ret;
+    SdlVideoOutput output;
+
+
+    AVPacket *packet = av_packet_alloc();
+    if (!packet)
+    {
+        return AVERROR(ENOMEM);
+    }
+    while (true)
+    {
+//        av_log(nullptr, AV_LOG_INFO, "new packet:pts:%lld, dts:%lld, size:%d, streamIdx:%d\n",packet->pts,
+//               packet->dts,
+//               packet->size,
+//               packet->stream_index);
+        ret = demuxer.readPacket(packet);
+        if (ret == AVERROR_EOF)
+        {
+            ret = processVideoPacket2(output, vd2, nullptr);
+            break;
+        } else if (ret < 0)
+            break;
+        else if (packet->stream_index == demuxer.videoIdx())
+        {
+            processVideoPacket2(output, vd2, packet);
+        }
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
+
+    if (ret == AVERROR_EOF)
+        return 0;
+    return ret;
+}
+
 int main(int argc, char** argv)
 {
 //    av_log(NULL, AV_LOG_INFO, "av_log\n");
@@ -289,6 +401,20 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
+
+    return testDemuxerVD2(argv[1]);
+
+
+
+
+
+
+
+
+
+
+
+
 
     return testDemuxer(argv[1]);
 //    return audioTest2(argv[1]);
