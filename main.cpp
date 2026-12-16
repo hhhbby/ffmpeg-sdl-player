@@ -1,10 +1,12 @@
-﻿#include "player.h"
+﻿#include "player2.h"
 
 #include "sdlaudiooutput.h"
 #include "audiodecoder.h"
 #include "audioconverter.h"
 #include "demuxer.h"
 #include "videodecoder2.h"
+
+#include <iostream>
 
 int audioTest(const char* filename)
 {
@@ -309,8 +311,8 @@ int processVideoPacket(VideoDecoder2& vd2,AVPacket* packet)
     return 0;
 }
 
-// play video
 
+// play video: TODO:fix the speed in playing
 static char title[] = "2026/12/15";
 int processVideoPacket2(SdlVideoOutput &output, VideoDecoder2 &vd2,AVPacket* packet)
 {
@@ -402,15 +404,10 @@ int main(int argc, char** argv)
         return -1;
     }
 
+    Player2 player;
+    return player.run(argv[1]);
+
     return testDemuxerVD2(argv[1]);
-
-
-
-
-
-
-
-
 
 
 
