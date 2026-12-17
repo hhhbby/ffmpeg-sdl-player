@@ -56,6 +56,8 @@ void SdlAudioOutput::setPaused(bool paused)
 
 Uint32 SdlAudioOutput::queuedBytes() const
 {
+    if (device_ == 0)
+        return 0;
     return SDL_GetQueuedAudioSize(device_);
 }
 

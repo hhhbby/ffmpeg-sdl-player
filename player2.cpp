@@ -1,8 +1,6 @@
 ﻿#include "player2.h"
 
-Player2::Player2()
-{
-}
+int Player2::maxQueuedBytes_ = INT_MAX;
 
 int Player2::run(const char *filename)
 {
@@ -10,6 +8,10 @@ int Player2::run(const char *filename)
     if (ret < 0)
         return ret;
     ret = vDecoder_.open(demuxer_.videoStream());
+    if (ret < 0)
+        return ret;
+
+    ret = aDecoder_.open(demuxer_.audioStream());
     if (ret < 0)
         return ret;
 
@@ -23,27 +25,34 @@ int Player2::run(const char *filename)
         {
             if (e.type == SDL_QUIT)
                 return 0;
+            av_log(nullptr, AV_LOG_INFO, "new event:%d", e.type);
         }
 
-        av_log(nullptr, AV_LOG_INFO, "befor readPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
+//        av_log(nullptr, AV_LOG_INFO, "befor readPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
 
-        if (vFrameQueue_.full())
-            continue;
-        ret = demuxer_.readPacket(packet);
-
-        if (ret == AVERROR_EOF)
+        if (!vFrameQueue_.full() && maxQueuedBytes_ > aOutput_.queuedBytes())
         {
-            ret = processVideoPacket(nullptr);
-            break;
-        } else if (ret < 0)
-            return ret;
-        if (packet->stream_index == demuxer_.videoIdx())
-            ret = processVideoPacket(packet);
+            ret = demuxer_.readPacket(packet);
+            if (ret == AVERROR_EOF)
+            {
+                // TODO:need ret???
+                ret = processVideoPacket(nullptr);
+                ret = processAudioPacket(nullptr);
+            } else if (ret < 0)
+                return ret;
 
-        av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
-        av_packet_unref(packet);
-        if (ret < 0)
-            return ret;
+            if (packet->stream_index == demuxer_.videoIdx())
+                ret = processVideoPacket(packet);
+            else if (packet->stream_index == demuxer_.audioIdx())
+                ret = processAudioPacket(packet);
+
+//            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
+            av_packet_unref(packet);
+            if (ret == AVERROR(EAGAIN))
+                ;
+            else if (ret < 0)
+                return ret;
+        }
 
         if (!vFrameQueue_.empty())
         {
@@ -51,8 +60,14 @@ int Player2::run(const char *filename)
             if (ret < 0)
                 break;
         }
+        if (maxQueuedBytes_ > aOutput_.queuedBytes())
+        {
+            ret = processAudioFrame();
+            if (ret < 0)
+                break;
+        }
 
-        av_log(nullptr, AV_LOG_INFO, "after processFrame vFrameQueue_ size:%d\n",vFrameQueue_.size());
+//        av_log(nullptr, AV_LOG_INFO, "after processFrame vFrameQueue_ size:%d\n",vFrameQueue_.size());
     }
     av_packet_free(&packet);
     av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
@@ -62,10 +77,22 @@ int Player2::run(const char *filename)
     return ret;
 }
 
+double Player2::masterClock() const
+{
+    return Duration(Clock::now() - start_).count();
+}
+
+double Player2::videoFrameTime(const AVFrame *frame) const
+{
+    return (frame->best_effort_timestamp - clockBasePts_) * av_q2d(demuxer_.videoStream()->time_base);
+}
+
 static char title[] = "2026/12/16";
 // never return AVERROR_EOF or AVERROR(EAGAIN)
 int Player2::processVideoPacket(AVPacket *packet)
 {
+    // FIX :Current implementation will lost some frame
+
     // sendPacket here never return AVERROR_EOF or AVERROR(EAGAIN)
     int ret = vDecoder_.sendPacket(packet);
     if (ret < 0)
@@ -86,11 +113,67 @@ int Player2::processVideoPacket(AVPacket *packet)
     return 0;
 }
 
+int Player2::processAudioPacket(AVPacket *pkt)
+{
+    int ret = aDecoder_.sendPacket(pkt);
+    if (ret < 0)
+        return ret;
+
+    if (!aConverter_.initialized() /*&& maxQueuedBytes_ > aOutput_.queuedBytes()*/)
+    {
+        ret = aDecoder_.receiveFrame();
+        if (ret < 0)
+            return ret;
+        const AVFrame &firstFrame = aDecoder_.currentFrame();
+        ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, 48000);
+        if (ret < 0)
+            return ret;
+        ret = aConverter_.convert(aDecoder_.currentFrame());
+        if (ret < 0)
+            return ret;
+        const AVFrame &outFrame = aConverter_.currentFrame();
+        ret = aOutput_.open(outFrame.sample_rate, outFrame.channels);
+        if (ret < 0)
+            return ret;
+        maxQueuedBytes_  = av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
+                                        * outFrame.channels
+                                        * outFrame.sample_rate / 10;
+    }
+
+    aOutput_.setPaused(false);
+    while (pkt == nullptr || maxQueuedBytes_ > aOutput_.queuedBytes())
+    {
+        ret = aConverter_.convert(aDecoder_.currentFrame());
+        if (ret < 0)
+            return ret;
+        const AVFrame &outFrame = aConverter_.currentFrame();
+        // TODO: replace linesize[0] with convertedFrame.nb_samples * convertedFrame.channels *
+        //                     av_get_bytes_per_sample(static_cast<AVSampleFormat>(convertedFrame.format))
+        aOutput_.queue(outFrame.data[0], outFrame.linesize[0]);
+
+        ret = aDecoder_.receiveFrame();
+        if (ret)
+        if (ret < 0)
+            return ret;
+    }
+    // TODO: aConverter flush
+//    if (pkt == nullptr)
+//        ret = aConverter_.convert();
+    return 0;
+}
+
 int Player2::processVideoFrame()
 {
     if (vFrameQueue_.empty())
         return ENODATA;
     const AVFrame* frame = vFrameQueue_.front();
+
+    if (clockBasePts_ == AV_NOPTS_VALUE)
+    {
+        if (frame->best_effort_timestamp != AV_NOPTS_VALUE)
+            clockBasePts_ = frame->best_effort_timestamp;
+    }
+
     int ret = 0;
     if (!vOutput_.initilezed())
     {
@@ -98,16 +181,28 @@ int Player2::processVideoFrame()
         if (ret < 0)
             return ret;
     }
+    av_log(nullptr, AV_LOG_INFO, "masterClock():%lf,videoFrameTime:%lf\n", masterClock(), videoFrameTime(frame));
+    if (masterClock() >= videoFrameTime(frame))
+    {
+        ret = presentVideoFrame(frame);
+        if (ret < 0)
+            return ret;
+        vFrameQueue_.pop();
+    }
 
-    ret = presentVideoFrame(frame);
-//    if (ret < 0)
-//        return ret;
 
-    vFrameQueue_.pop();
     return ret;
+}
+
+int Player2::processAudioFrame()
+{
+    return 0;
 }
 
 int Player2::presentVideoFrame(const AVFrame *frame)
 {
-    return vOutput_.present(frame);
+    int ret = vOutput_.present(frame);
+    if (ret < 0)
+        return ret;
+    return ret;
 }

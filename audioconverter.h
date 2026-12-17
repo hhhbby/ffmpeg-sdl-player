@@ -18,6 +18,7 @@ public:
     int convert(const AVFrame &inFrame);
     int flush();
     const AVFrame& currentFrame() const;
+    bool initialized() const { return swr_ != nullptr; }
 private:
     int ensureCapacity(int needSamples);
     void close() noexcept;
