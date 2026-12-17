@@ -12,7 +12,7 @@ class FrameQueue
 public:
     explicit FrameQueue(size_t capacity = 5);
     ~FrameQueue();
-
+    int size();
     bool push(const AVFrame *f);
     const AVFrame* front() const;
     bool pop();

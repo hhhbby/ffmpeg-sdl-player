@@ -14,7 +14,7 @@ public:
     SdlVideoOutput();
     ~SdlVideoOutput();
     int open(const char* title, int width, int height);
-    int present(const AVFrame& frame);
+    int present(const AVFrame* frame);
     bool initilezed() { return sdl_initilized_; }
 private:
     int openImpl(const char* title, int width, int height);

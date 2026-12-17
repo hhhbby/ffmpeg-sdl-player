@@ -9,6 +9,11 @@ FrameQueue::~FrameQueue()
 
 }
 
+int FrameQueue::size()
+{
+    return frames_.size();
+}
+
 bool FrameQueue::push(const AVFrame *f)
 {
     if (full())

@@ -286,6 +286,9 @@ int testDemuxer(const char *filename)
 extern "C"{
 #include <libavutil/pixdesc.h>  // for av_get_pix_fmt_name
 }
+
+
+/*
 int processVideoPacket(VideoDecoder2& vd2,AVPacket* packet)
 {
     int ret = vd2.sendPacket(packet);
@@ -314,6 +317,7 @@ int processVideoPacket(VideoDecoder2& vd2,AVPacket* packet)
 
 // play video: TODO:fix the speed in playing
 static char title[] = "2026/12/15";
+
 int processVideoPacket2(SdlVideoOutput &output, VideoDecoder2 &vd2,AVPacket* packet)
 {
     int ret = vd2.sendPacket(packet);
@@ -393,6 +397,7 @@ int testDemuxerVD2(const char *filename)
         return 0;
     return ret;
 }
+*/
 
 int main(int argc, char** argv)
 {
@@ -407,22 +412,22 @@ int main(int argc, char** argv)
     Player2 player;
     return player.run(argv[1]);
 
-    return testDemuxerVD2(argv[1]);
+//    return testDemuxerVD2(argv[1]);
 
 
 
 
 
-    return testDemuxer(argv[1]);
-//    return audioTest2(argv[1]);
+//    return testDemuxer(argv[1]);
+////    return audioTest2(argv[1]);
 
-    int ret = testAudio(argv[1]);
-    if (ret == AVERROR_EOF)
-        return 0;
-    return ret;
-//    return testSDLAudioOutPut();
-//    Player player;
-//    return player.run(argv[1]);
-    return 0;
+//    int ret = testAudio(argv[1]);
+//    if (ret == AVERROR_EOF)
+//        return 0;
+//    return ret;
+////    return testSDLAudioOutPut();
+////    Player player;
+////    return player.run(argv[1]);
+//    return 0;
 
 }

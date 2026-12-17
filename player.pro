@@ -7,7 +7,6 @@ SOURCES += \
     main.cpp \
     videodecoder.cpp \
     sdlvideooutput.cpp \
-    player.cpp \
     audiodecoder.cpp \
     sdlaudiooutput.cpp \
     audioconverter.cpp \
@@ -25,7 +24,6 @@ LIBS += D:\hh-code\QtWorkSpace\ffmpeg-4.2.1-win32-dev\lib\*.lib     \
 HEADERS += \
     videodecoder.h \
     sdlvideooutput.h \
-    player.h \
     audiodecoder.h \
     sdlaudiooutput.h \
     noncopyable.h \

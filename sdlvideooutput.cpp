@@ -27,23 +27,23 @@ int SdlVideoOutput::open(const char* title, int width, int height)
     return ret;
 }
 
-int SdlVideoOutput::present(const AVFrame &frame)
+int SdlVideoOutput::present(const AVFrame *frame)
 {
-    if (frame.format != AV_PIX_FMT_YUV420P)
+    if (frame->format != AV_PIX_FMT_YUV420P)
     {
         SDL_SetError("frame format not supported\n");
         return -1;
     }
-    if (frame.width != width_  || frame.height != height_)
+    if (frame->width != width_  || frame->height != height_)
     {
         SDL_SetError("size is not suitable\n");
         return -1;
     }
 
     int ret = SDL_UpdateYUVTexture(texture_, nullptr,
-            frame.data[0], frame.linesize[0],
-            frame.data[1], frame.linesize[1],
-            frame.data[2], frame.linesize[2]
+            frame->data[0], frame->linesize[0],
+            frame->data[1], frame->linesize[1],
+            frame->data[2], frame->linesize[2]
             );
     if (ret < 0)
         return ret;
