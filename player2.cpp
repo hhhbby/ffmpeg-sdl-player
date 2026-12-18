@@ -21,6 +21,7 @@ int Player2::run(const char *filename)
 
     while (true)
     {
+        // TODO:Playback stutters when there are many events
         SDL_Event e{};
         while (SDL_PollEvent(&e))
         {
@@ -62,12 +63,12 @@ int Player2::run(const char *filename)
             if (ret < 0)
                 break;
         }
-        if (maxQueuedBytes_ > aOutput_.queuedBytes())
-        {
-            ret = processAudioFrame();
-            if (ret < 0)
-                break;
-        }
+//        if (maxQueuedBytes_ > aOutput_.queuedBytes())
+//        {
+//            ret = processAudioFrame();
+//            if (ret < 0)
+//                break;
+//        }
 
 //        av_log(nullptr, AV_LOG_INFO, "after processFrame vFrameQueue_ size:%d\n",vFrameQueue_.size());
     }
@@ -81,7 +82,14 @@ int Player2::run(const char *filename)
 
 double Player2::masterClock() const
 {
-    return Duration(Clock::now() - start_).count();
+    return audioClock();
+    // return Duration(Clock::now() - start_).count();
+}
+
+double Player2::audioClock() const
+{
+    double queuedSeconds = static_cast<double>(aOutput_.queuedBytes()) / bytesPerSecond_;
+    return audioEndTime_ - queuedSeconds;
 }
 
 double Player2::videoFrameTime(const AVFrame *frame) const
@@ -90,12 +98,13 @@ double Player2::videoFrameTime(const AVFrame *frame) const
 }
 
 static char title[] = "2026/12/16";
-// never return AVERROR_EOF or AVERROR(EAGAIN)
+// maybe return AVERROR_EOF or AVERROR(EAGAIN)
 int Player2::processVideoPacket(AVPacket *packet)
 {
     // FIX :Current implementation will lost some frame
 
-    // sendPacket here never return AVERROR_EOF or AVERROR(EAGAIN)
+    // sendPacket here maybe return AVERROR(EAGAIN)
+    // eg.1pkt  ---->   11frame, then codecCtx will store 6 frame
     int ret = vDecoder_.sendPacket(packet);
     if (ret < 0)
         return ret;
@@ -130,37 +139,42 @@ int Player2::processAudioPacket(AVPacket *pkt)
         ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
         if (ret < 0)
             return ret;
-        ret = aConverter_.convert(aDecoder_.currentFrame());
+        ret = aConverter_.convert(firstFrame);
         if (ret < 0)
             return ret;
         const AVFrame &outFrame = aConverter_.currentFrame();
         ret = aOutput_.open(outFrame.sample_rate, outFrame.channels);
         if (ret < 0)
             return ret;
-        maxQueuedBytes_  = av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
-                                        * outFrame.channels
-                                        * outFrame.sample_rate / 10;
+
+        bytesPerSecond_ =  av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
+                                               * outFrame.channels
+                                               * outFrame.sample_rate;
+        maxQueuedBytes_  = bytesPerSecond_ / 10;
     }
 
     aOutput_.setPaused(false);
-    while (pkt == nullptr || maxQueuedBytes_ > aOutput_.queuedBytes())
+    while (true)
     {
-        ret = aConverter_.convert(aDecoder_.currentFrame());
+        const AVFrame &frame = aDecoder_.currentFrame();
+        totalSamples_ += frame.nb_samples;
+        audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(frame.sample_rate);
+        ret = aConverter_.convert(frame);
         if (ret < 0)
             return ret;
         const AVFrame &outFrame = aConverter_.currentFrame();
-        // DID: replace linesize[0] with len, but why, what is linesize[0]
-        Uint32 len = outFrame.nb_samples * outFrame.channels *
-            av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format));
-//        int lsz0 = outFrame.linesize[0];
-//        (void)lsz0;
-        aOutput_.queue(outFrame.data[0], len);
+
+        ret = processAudioFrame(outFrame);
+        if (ret < 0)
+            return ret;
 
         ret = aDecoder_.receiveFrame();
-        if (ret)
+        if (ret == AVERROR(EAGAIN))
+            break;
         if (ret < 0)
             return ret;
     }
+
     // TODO: aConverter flush
 //    if (pkt == nullptr)
 //        ret = aConverter_.convert();
@@ -191,17 +205,24 @@ int Player2::processVideoFrame()
     {
         ret = presentVideoFrame(frame);
         if (ret < 0)
+        {
+            av_log(nullptr, AV_LOG_ERROR, "present Video failed:%s\n", SDL_GetError());
             return ret;
+        }
         vFrameQueue_.pop();
     }
-
-
     return ret;
 }
 
-int Player2::processAudioFrame()
+int Player2::processAudioFrame(const AVFrame &frame)
 {
-    return 0;
+    // DID: replace linesize[0] with len, but why, what is linesize[0]
+    Uint32 len = frame.nb_samples * frame.channels *
+        av_get_bytes_per_sample(static_cast<AVSampleFormat>(frame.format));
+
+//        int lsz0 = outFrame.linesize[0];
+//        (void)lsz0;
+    return aOutput_.queue(frame.data[0], len);
 }
 
 int Player2::presentVideoFrame(const AVFrame *frame)

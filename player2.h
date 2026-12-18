@@ -21,12 +21,13 @@ public:
     int run(const char *filename);
 private:
     double masterClock() const;
+    double audioClock() const;
     double videoFrameTime(const AVFrame* frame) const;
 
     int processVideoPacket(AVPacket *pkt);
     int processAudioPacket(AVPacket *pkt);
     int processVideoFrame();
-    int processAudioFrame();
+    int processAudioFrame(const AVFrame &frame);
     int presentVideoFrame(const AVFrame *frame);
     Demuxer demuxer_;
 
@@ -43,6 +44,11 @@ private:
     int64_t clockBasePts_ = AV_NOPTS_VALUE;
 
     static Uint32 maxQueuedBytes_;
+
+    double audioStartTime_ = 0.0;
+    double audioEndTime_ = 0.0;
+    int bytesPerSecond_ = 0;
+    int64_t totalSamples_ = 0;
 };
 
 #endif // PLAYER2_H

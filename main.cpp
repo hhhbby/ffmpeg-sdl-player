@@ -408,6 +408,8 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
+//    char errors[1024]{};
+//    av_log(nullptr, AV_LOG_ERROR, av_make_error_string(errors, 1024, -541478725));
 
     Player2 player;
     return player.run(argv[1]);

@@ -46,7 +46,7 @@ int VideoDecoder2::openImpl(const AVStream *stream)
     if (ret < 0)
         return ret;
     ret = avcodec_open2(codecCtx_, codec, nullptr);
-    if (ret < 0)
+//    if (ret < 0)
         return ret;
 }
 
