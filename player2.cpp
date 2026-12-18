@@ -1,6 +1,6 @@
 ﻿#include "player2.h"
 
-int Player2::maxQueuedBytes_ = INT_MAX;
+Uint32 Player2::maxQueuedBytes_ = INT_MAX;
 
 int Player2::run(const char *filename)
 {
@@ -18,6 +18,7 @@ int Player2::run(const char *filename)
     AVPacket *packet = av_packet_alloc();
     if (!packet)
         return AVERROR(ENOMEM);
+
     while (true)
     {
         SDL_Event e{};
@@ -38,6 +39,7 @@ int Player2::run(const char *filename)
                 // TODO:need ret???
                 ret = processVideoPacket(nullptr);
                 ret = processAudioPacket(nullptr);
+                break;
             } else if (ret < 0)
                 return ret;
 
@@ -125,7 +127,7 @@ int Player2::processAudioPacket(AVPacket *pkt)
         if (ret < 0)
             return ret;
         const AVFrame &firstFrame = aDecoder_.currentFrame();
-        ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, 48000);
+        ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
         if (ret < 0)
             return ret;
         ret = aConverter_.convert(aDecoder_.currentFrame());
@@ -147,9 +149,12 @@ int Player2::processAudioPacket(AVPacket *pkt)
         if (ret < 0)
             return ret;
         const AVFrame &outFrame = aConverter_.currentFrame();
-        // TODO: replace linesize[0] with convertedFrame.nb_samples * convertedFrame.channels *
-        //                     av_get_bytes_per_sample(static_cast<AVSampleFormat>(convertedFrame.format))
-        aOutput_.queue(outFrame.data[0], outFrame.linesize[0]);
+        // DID: replace linesize[0] with len, but why, what is linesize[0]
+        Uint32 len = outFrame.nb_samples * outFrame.channels *
+            av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format));
+//        int lsz0 = outFrame.linesize[0];
+//        (void)lsz0;
+        aOutput_.queue(outFrame.data[0], len);
 
         ret = aDecoder_.receiveFrame();
         if (ret)

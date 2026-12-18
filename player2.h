@@ -42,7 +42,7 @@ private:
     Clock::time_point start_ = Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Clock::now();   // start time in this round
     int64_t clockBasePts_ = AV_NOPTS_VALUE;
 
-    static int maxQueuedBytes_;
+    static Uint32 maxQueuedBytes_;
 };
 
 #endif // PLAYER2_H
