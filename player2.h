@@ -29,8 +29,10 @@ private:
     int processVideoFrame();
     int processAudioFrame(const AVFrame &frame);
     int presentVideoFrame(const AVFrame *frame);
-    Demuxer demuxer_;
 
+    int audioInit(const AVFrame &frame);
+
+    Demuxer demuxer_;
     SdlAudioOutput aOutput_;
     SdlVideoOutput vOutput_;
     VideoDecoder2 vDecoder_;

@@ -63,12 +63,6 @@ int Player2::run(const char *filename)
             if (ret < 0)
                 break;
         }
-//        if (maxQueuedBytes_ > aOutput_.queuedBytes())
-//        {
-//            ret = processAudioFrame();
-//            if (ret < 0)
-//                break;
-//        }
 
 //        av_log(nullptr, AV_LOG_INFO, "after processFrame vFrameQueue_ size:%d\n",vFrameQueue_.size());
     }
@@ -112,12 +106,9 @@ int Player2::processVideoPacket(AVPacket *packet)
     {
         ret = vDecoder_.receiveFrame();
         if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
-        {
             break;
-        } else if (ret < 0)
-        {
+        else if (ret < 0)
             return ret;
-        }
         const AVFrame& frame = vDecoder_.currentFrame();
         vFrameQueue_.push(&frame);
     }
@@ -130,47 +121,16 @@ int Player2::processAudioPacket(AVPacket *pkt)
     if (ret < 0)
         return ret;
 
-    if (!aConverter_.initialized() /*&& maxQueuedBytes_ > aOutput_.queuedBytes()*/)
-    {
-        ret = aDecoder_.receiveFrame();
-        if (ret < 0)
-            return ret;
-        const AVFrame &firstFrame = aDecoder_.currentFrame();
-        ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
-        if (ret < 0)
-            return ret;
-        ret = aConverter_.convert(firstFrame);
-        if (ret < 0)
-            return ret;
-        const AVFrame &outFrame = aConverter_.currentFrame();
-        ret = aOutput_.open(outFrame.sample_rate, outFrame.channels);
-        if (ret < 0)
-            return ret;
-
-        bytesPerSecond_ =  av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
-                                               * outFrame.channels
-                                               * outFrame.sample_rate;
-        maxQueuedBytes_  = bytesPerSecond_ / 10;
-    }
-
     aOutput_.setPaused(false);
     while (true)
     {
-        const AVFrame &frame = aDecoder_.currentFrame();
-        totalSamples_ += frame.nb_samples;
-        audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(frame.sample_rate);
-        ret = aConverter_.convert(frame);
-        if (ret < 0)
-            return ret;
-        const AVFrame &outFrame = aConverter_.currentFrame();
-
-        ret = processAudioFrame(outFrame);
-        if (ret < 0)
-            return ret;
-
         ret = aDecoder_.receiveFrame();
-        if (ret == AVERROR(EAGAIN))
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
             break;
+        else if (ret < 0)
+            return ret;
+        const AVFrame &frame = aDecoder_.currentFrame();
+        ret = processAudioFrame(frame);
         if (ret < 0)
             return ret;
     }
@@ -216,13 +176,23 @@ int Player2::processVideoFrame()
 
 int Player2::processAudioFrame(const AVFrame &frame)
 {
+    if (!aConverter_.initialized())     // unlikely
+        audioInit(frame);
+    int ret = aConverter_.convert(frame);
+    if (ret < 0)
+        return ret;
+    const AVFrame &outFrame = aConverter_.currentFrame();
     // DID: replace linesize[0] with len, but why, what is linesize[0]
-    Uint32 len = frame.nb_samples * frame.channels *
-        av_get_bytes_per_sample(static_cast<AVSampleFormat>(frame.format));
+    Uint32 len = outFrame.nb_samples * outFrame.channels *
+        av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format));
+//  int lsz0 = outFrame.linesize[0]; (void)lsz0;
 
-//        int lsz0 = outFrame.linesize[0];
-//        (void)lsz0;
-    return aOutput_.queue(frame.data[0], len);
+    ret = aOutput_.queue(outFrame.data[0], len);
+    if (ret < 0)
+        return ret;
+    totalSamples_ += outFrame.nb_samples;
+    audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(outFrame.sample_rate);
+    return 0;
 }
 
 int Player2::presentVideoFrame(const AVFrame *frame)
@@ -231,4 +201,25 @@ int Player2::presentVideoFrame(const AVFrame *frame)
     if (ret < 0)
         return ret;
     return ret;
+}
+
+int Player2::audioInit(const AVFrame &firstFrame)
+{
+    if (!aConverter_.initialized())
+    {
+        int ret = aConverter_.open(firstFrame, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, firstFrame.sample_rate);
+        if (ret < 0)
+            return ret;
+
+        const AVFrame &outFrame = aConverter_.currentFrame();   // outFrame have no data, but format-seted
+        ret = aOutput_.open(outFrame.sample_rate, outFrame.channels);
+        if (ret < 0)
+            return ret;
+
+        bytesPerSecond_ =  av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format))
+                                               * outFrame.channels
+                                               * outFrame.sample_rate;
+        maxQueuedBytes_  = bytesPerSecond_ / 10;
+    }
+    return 0;
 }
