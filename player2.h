@@ -32,6 +32,8 @@ private:
 
     int audioInit(const AVFrame &frame);
 
+    int computeWaitMs();
+
     Demuxer demuxer_;
     SdlAudioOutput aOutput_;
     SdlVideoOutput vOutput_;

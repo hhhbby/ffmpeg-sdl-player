@@ -23,7 +23,9 @@ int Player2::run(const char *filename)
     {
         // TODO:Playback stutters when there are many events
         SDL_Event e{};
-        while (SDL_PollEvent(&e))
+        int waitMs = computeWaitMs();
+        if(SDL_WaitEventTimeout(&e, waitMs))
+//        while (SDL_WaitEventTimeout(&e, waitMs))  use while will cause loop in same waitMs
         {
             if (e.type == SDL_QUIT)
                 return 0;
@@ -76,8 +78,9 @@ int Player2::run(const char *filename)
 
 double Player2::masterClock() const
 {
-    return audioClock();
-    // return Duration(Clock::now() - start_).count();
+    if (aConverter_.initialized())
+        return audioClock();
+     return Duration(Clock::now() - start_).count();
 }
 
 double Player2::audioClock() const
@@ -121,7 +124,6 @@ int Player2::processAudioPacket(AVPacket *pkt)
     if (ret < 0)
         return ret;
 
-    aOutput_.setPaused(false);
     while (true)
     {
         ret = aDecoder_.receiveFrame();
@@ -176,9 +178,14 @@ int Player2::processVideoFrame()
 
 int Player2::processAudioFrame(const AVFrame &frame)
 {
+    int ret = 0;
     if (!aConverter_.initialized())     // unlikely
-        audioInit(frame);
-    int ret = aConverter_.convert(frame);
+    {
+        ret = audioInit(frame);
+        if (ret < 0)
+            return ret;
+    }
+    ret = aConverter_.convert(frame);
     if (ret < 0)
         return ret;
     const AVFrame &outFrame = aConverter_.currentFrame();
@@ -190,6 +197,7 @@ int Player2::processAudioFrame(const AVFrame &frame)
     ret = aOutput_.queue(outFrame.data[0], len);
     if (ret < 0)
         return ret;
+    aOutput_.setPaused(false);
     totalSamples_ += outFrame.nb_samples;
     audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(outFrame.sample_rate);
     return 0;
@@ -220,6 +228,21 @@ int Player2::audioInit(const AVFrame &firstFrame)
                                                * outFrame.channels
                                                * outFrame.sample_rate;
         maxQueuedBytes_  = bytesPerSecond_ / 10;
+
+//        aOutput_.setPaused(false); call after queue
     }
     return 0;
+}
+
+int Player2::computeWaitMs()
+{
+    if (vFrameQueue_.empty())
+        return 0;
+    // reuse videoFrameTime
+    int vWaitMs = static_cast<int>( (videoFrameTime(vFrameQueue_.front()) - masterClock()) * 1000 );
+    // convert maxQueuedBytes_ to double because UInt32(without nagative num to big num)
+    int aWaitMs = static_cast<int>( (aOutput_.queuedBytes() - static_cast<double>(maxQueuedBytes_)) / bytesPerSecond_ * 1000 );
+    int retVal = aWaitMs < vWaitMs ? aWaitMs : vWaitMs;
+    // don't return a nagative num
+    return retVal > 0 ? retVal : 0;
 }
