@@ -75,7 +75,8 @@ int Player2::run(const char *filename)
                     return ret;
                 isVDecoderDrained_ = true;
             }
-            if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_)
+            if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_
+                    && aOutput_.queuedBytes() == 0 && vFrameQueue_.size() == 0)
                 state_ = State::Finished;
             break;
         default:
@@ -93,6 +94,8 @@ int Player2::run(const char *filename)
     }
     av_packet_free(&packet);
     av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
+    av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
+    av_log(nullptr, AV_LOG_INFO, "aQueued     size:%d\n", aOutput_.queuedBytes());
 
     if (ret == AVERROR_EOF)
         return 0;
@@ -101,7 +104,9 @@ int Player2::run(const char *filename)
 
 double Player2::masterClock() const
 {
-    if (aConverter_.initialized())
+    if (aConverter_.initialized() &&
+            (!isADecoderDrained_ || !aOutput_.queuedBytes() == 0))
+//            !(isADecoderDrained_ && aOutput_.queuedBytes() == 0)) same meaning
         return audioClock();
      return Duration(Clock::now() - start_).count();
 }
@@ -194,7 +199,7 @@ int Player2::processVideoFrame()
             return ret;
     }
 //    av_log(nullptr, AV_LOG_INFO, "masterClock():%lf,videoFrameTime:%lf\n", masterClock(), videoFrameTime(frame));
-    if (masterClock() >= videoFrameTime(frame))
+    if (masterClock() >= videoFrameTime(frame)/* || isVDecoderDrained_*/)
     {
         ret = presentVideoFrame(frame);
         if (ret < 0)
@@ -203,6 +208,9 @@ int Player2::processVideoFrame()
             return ret;
         }
         vFrameQueue_.pop();
+//        frame = vFrameQueue_.front();
+//        if (frame == nullptr)
+//            break;
     }
     return ret;
 }
