@@ -80,7 +80,9 @@ if (need > outCapacity_) {  av_frame_unref + 重设字段 + av_frame_get_buffer 
 int AudioConverter::flush()
 {
     int ret = swr_convert(swr_, outFrame_->data, outCapacity_, nullptr, 0);
-    if (ret < 0)
+    if (ret == AVERROR_EOF)
+        ret = 0;
+    else if (ret < 0)
         return ret;
 
     outFrame_->nb_samples = ret;

@@ -28,6 +28,8 @@ private:
     int processAudioPacket(AVPacket *pkt);
     int processVideoFrame();
     int processAudioFrame(const AVFrame &frame);
+
+    int queueAudioFrame(const AVFrame& frame);
     int presentVideoFrame(const AVFrame *frame);
 
     int audioInit(const AVFrame &frame);
@@ -53,6 +55,17 @@ private:
     double audioEndTime_ = 0.0;
     int bytesPerSecond_ = 0;
     int64_t totalSamples_ = 0;
+
+    enum class State {
+        Reading,
+        Draining,
+        Finished
+    };
+    State state_ = State::Reading;
+
+    bool isADecoderDrained_ = false;
+    bool isVDecoderDrained_ = false;
+    bool isAConverterDrained_ = false;
 };
 
 #endif // PLAYER2_H

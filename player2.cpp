@@ -19,7 +19,7 @@ int Player2::run(const char *filename)
     if (!packet)
         return AVERROR(ENOMEM);
 
-    while (true)
+    while (state_ != State::Finished)
     {
         // TODO:Playback stutters when there are many events
         SDL_Event e{};
@@ -29,34 +29,57 @@ int Player2::run(const char *filename)
         {
             if (e.type == SDL_QUIT)
                 return 0;
-            av_log(nullptr, AV_LOG_INFO, "new event:%d", e.type);
+//            av_log(nullptr, AV_LOG_INFO, "new event:%d", e.type);
         }
 
-//        av_log(nullptr, AV_LOG_INFO, "befor readPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
-
-        if (!vFrameQueue_.full() && maxQueuedBytes_ > aOutput_.queuedBytes())
-        {
-            ret = demuxer_.readPacket(packet);
-            if (ret == AVERROR_EOF)
+        switch (state_) {
+        case State::Reading:
+            if (!vFrameQueue_.full() && maxQueuedBytes_ > aOutput_.queuedBytes())
             {
-                // TODO:need ret???
-                ret = processVideoPacket(nullptr);
+                ret = demuxer_.readPacket(packet);
+                if (ret == AVERROR_EOF)
+                {
+                    state_ = State::Draining;
+                    break;
+                } else if (ret < 0)
+                    return ret;
+
+                if (packet->stream_index == demuxer_.videoIdx())
+                    ret = processVideoPacket(packet);
+                else if (packet->stream_index == demuxer_.audioIdx())
+                    ret = processAudioPacket(packet);
+
+    //            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
+                av_packet_unref(packet);
+                if (ret == AVERROR(EAGAIN))
+                    ;   // TODO: what is this 'if' for?
+                else if (ret < 0)
+                    return ret;
+            }
+            break;
+        case State::Draining:
+            // no more packet, need to drain aDecoder, vDecoder, aConverter
+            if (!isADecoderDrained_)
+            {
                 ret = processAudioPacket(nullptr);
-                break;
-            } else if (ret < 0)
-                return ret;
+                if (ret < 0)
+                    return ret;
+                isADecoderDrained_ = true;
+                isAConverterDrained_ = true;
+            }
 
-            if (packet->stream_index == demuxer_.videoIdx())
-                ret = processVideoPacket(packet);
-            else if (packet->stream_index == demuxer_.audioIdx())
-                ret = processAudioPacket(packet);
-
-//            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
-            av_packet_unref(packet);
-            if (ret == AVERROR(EAGAIN))
-                ;
-            else if (ret < 0)
-                return ret;
+            if (!isVDecoderDrained_)
+            {
+                ret = processVideoPacket(nullptr);
+                if (ret < 0)
+                    return ret;
+                isVDecoderDrained_ = true;
+            }
+            if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_)
+                state_ = State::Finished;
+            break;
+        default:
+            break;
         }
 
         if (!vFrameQueue_.empty())
@@ -105,7 +128,7 @@ int Player2::processVideoPacket(AVPacket *packet)
     int ret = vDecoder_.sendPacket(packet);
     if (ret < 0)
         return ret;
-    while (!vFrameQueue_.full())
+    while (true)
     {
         ret = vDecoder_.receiveFrame();
         if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
@@ -138,8 +161,16 @@ int Player2::processAudioPacket(AVPacket *pkt)
     }
 
     // TODO: aConverter flush
-//    if (pkt == nullptr)
-//        ret = aConverter_.convert();
+    while (pkt == nullptr)
+    {
+        ret = aConverter_.flush();
+        if (ret < 0)
+            return ret;
+        else if (ret == 0)
+            break;
+        else
+            queueAudioFrame(aConverter_.currentFrame());
+    }
     return 0;
 }
 
@@ -162,7 +193,7 @@ int Player2::processVideoFrame()
         if (ret < 0)
             return ret;
     }
-    av_log(nullptr, AV_LOG_INFO, "masterClock():%lf,videoFrameTime:%lf\n", masterClock(), videoFrameTime(frame));
+//    av_log(nullptr, AV_LOG_INFO, "masterClock():%lf,videoFrameTime:%lf\n", masterClock(), videoFrameTime(frame));
     if (masterClock() >= videoFrameTime(frame))
     {
         ret = presentVideoFrame(frame);
@@ -189,17 +220,22 @@ int Player2::processAudioFrame(const AVFrame &frame)
     if (ret < 0)
         return ret;
     const AVFrame &outFrame = aConverter_.currentFrame();
+    return queueAudioFrame(outFrame);
+}
+
+int Player2::queueAudioFrame(const AVFrame &frame)
+{
     // DID: replace linesize[0] with len, but why, what is linesize[0]
-    Uint32 len = outFrame.nb_samples * outFrame.channels *
-        av_get_bytes_per_sample(static_cast<AVSampleFormat>(outFrame.format));
+    Uint32 len = frame.nb_samples * frame.channels *
+        av_get_bytes_per_sample(static_cast<AVSampleFormat>(frame.format));
 //  int lsz0 = outFrame.linesize[0]; (void)lsz0;
 
-    ret = aOutput_.queue(outFrame.data[0], len);
+    int ret = aOutput_.queue(frame.data[0], len);
     if (ret < 0)
         return ret;
     aOutput_.setPaused(false);
-    totalSamples_ += outFrame.nb_samples;
-    audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(outFrame.sample_rate);
+    totalSamples_ += frame.nb_samples;
+    audioEndTime_ = audioStartTime_ + totalSamples_ / static_cast<double>(frame.sample_rate);
     return 0;
 }
 

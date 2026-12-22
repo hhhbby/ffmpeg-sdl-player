@@ -16,8 +16,8 @@ int FrameQueue::size()
 
 bool FrameQueue::push(const AVFrame *f)
 {
-    if (full())
-        return false;
+//    if (full())
+//        return false;
     frames_.push_back(av_frame_clone(f));
     return true;
 }
@@ -40,7 +40,7 @@ bool FrameQueue::pop()
 
 bool FrameQueue::full() const
 {
-    return frames_.size() == capacity_;
+    return frames_.size() >= capacity_;
 }
 
 bool FrameQueue::empty() const
