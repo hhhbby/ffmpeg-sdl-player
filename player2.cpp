@@ -104,8 +104,9 @@ int Player2::run(const char *filename)
 
 double Player2::masterClock() const
 {
+    // TODO:re-establish the time base
     if (aConverter_.initialized() &&
-            (!isADecoderDrained_ || !aOutput_.queuedBytes() == 0))
+            (!isADecoderDrained_ || aOutput_.queuedBytes() != 0))
 //            !(isADecoderDrained_ && aOutput_.queuedBytes() == 0)) same meaning
         return audioClock();
      return Duration(Clock::now() - start_).count();

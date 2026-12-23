@@ -408,6 +408,11 @@ int main(int argc, char** argv)
         av_log(NULL, AV_LOG_ERROR, "usage:app input.mp4");
         return -1;
     }
+    std::cout << __cplusplus << std::endl;
+#ifdef _MSC_VER
+    std::cout << _MSC_VER << std::endl;
+    std::cout << _MSVC_LANG << std::endl;
+#endif
 //    char errors[1024]{};
 //    av_log(nullptr, AV_LOG_ERROR, av_make_error_string(errors, 1024, -541478725));
 
