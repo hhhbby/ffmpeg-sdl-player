@@ -35,19 +35,32 @@ int PacketQueue::push(AVPacket *pkt)
     return 0;
 }
 
+int PacketQueue::tryPop(AVPacket *pkt)
+{
+    return popImpl(pkt, false);
+}
+
 int PacketQueue::pop(AVPacket *pkt)
+{
+    return popImpl(pkt, true);
+}
+
+int PacketQueue::popImpl(AVPacket *pkt, bool block)
 {
     AVPacket *pkt1 = nullptr;
     {
         // get and remove should be atomic
         unique_lock<mutex> lock(mutex_);
-        notEmpty_.wait(lock, [this](){
-            return !pkts_.empty() || aborted_ || finished_;
-        });
+        if (block)
+        {
+            notEmpty_.wait(lock, [this](){
+                return !pkts_.empty() || aborted_ || finished_;
+            });
+        }
         if (aborted_)
             return AVERROR_EXIT;
-        if (finished_ && pkts_.empty())
-            return AVERROR_EOF;
+        if (pkts_.empty())
+            return finished_ ? AVERROR_EOF : AVERROR(EAGAIN);
         pkt1 = pkts_.front();
         pkts_.pop_front();
     }

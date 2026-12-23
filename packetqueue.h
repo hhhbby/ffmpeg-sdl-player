@@ -22,7 +22,9 @@ public:
     ~PacketQueue();
 
     int push(AVPacket *pkt);
+    int tryPop(AVPacket *pkt);
     int pop(AVPacket *pkt);
+    int popImpl(AVPacket *pkt, bool block);
 
     void clear();
     void abort();
