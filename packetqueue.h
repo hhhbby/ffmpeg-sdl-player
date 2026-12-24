@@ -33,6 +33,7 @@ public:
     bool empty() const;
     bool full() const;
     size_t size() const;
+    bool finished() const;
 
 private:
     size_t capacity_;

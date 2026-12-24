@@ -121,3 +121,9 @@ size_t PacketQueue::size() const
     lock_guard<mutex> lock(mutex_);
     return pkts_.size();
 }
+
+bool PacketQueue::finished() const
+{
+    unique_lock<mutex> lock(mutex_);
+    return finished_;
+}

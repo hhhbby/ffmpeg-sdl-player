@@ -43,7 +43,7 @@ int Player2::run(const char *filename)
         switch (state_) {
         case State::Reading:
             ret = demuxErr_.load();
-            if (ret == AVERROR_EOF)
+            if (ret == AVERROR_EOF || (aPktQueue_.finished() && vPktQueue_.finished()))
             {
                 state_ = State::Draining;
                 break;
