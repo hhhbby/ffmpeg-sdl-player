@@ -20,7 +20,7 @@ int Player2::run(const char *filename)
     if (ret < 0)
         return ret;
 
-    AVPacket *pkt = av_packet_alloc();
+    AVPacket *pkt = av_packet_alloc();      // memory-leak
     if (!pkt)
     {
         return AVERROR(ENOMEM);
@@ -29,46 +29,46 @@ int Player2::run(const char *filename)
 
     while (state_ != State::Finished)
     {
-        // TODO:Playback stutters when there are many events
+        ret = demuxErr_.load();
+        if (ret < 0)
+            break;
         SDL_Event e{};
-        int waitMs = computeWaitMs();
+        int waitMs = 0;
+        if (state_ == State::Draining)
+            waitMs = 5;
+        else
+            waitMs = computeWaitMs();
         if(SDL_WaitEventTimeout(&e, waitMs))
 //        while (SDL_WaitEventTimeout(&e, waitMs))  use while will cause loop in same waitMs
         {
             if (e.type == SDL_QUIT)
-                return 0;
+                break;
 //            av_log(nullptr, AV_LOG_INFO, "new event:%d", e.type);
         }
 
         switch (state_) {
         case State::Reading:
-            ret = demuxErr_.load();
-            if (ret == AVERROR_EOF || (aPktQueue_.finished() && vPktQueue_.finished()))
+            if (aPktQueue_.finished() && vPktQueue_.finished())
             {
                 state_ = State::Draining;
                 break;
-            } else if (ret < 0)
-                return ret;
-
+            }
             if (!vFrameQueue_.full())
             {
                 ret = vPktQueue_.tryPop(pkt);
                 if (ret == 0)
                 {
                     ret = processVideoPacket(pkt);
+                    av_packet_unref(pkt);
                     if (ret < 0)
                         break;
                 }
                 else if (ret == AVERROR(EAGAIN))
                     ;
-                else if (ret == AVERROR_EOF)
-                    vPktQueue_.finish();
+                else if (ret == AVERROR_EOF)    // has been finish
+                    ;
                 else
-                {
-                    demuxErr_.store(ret);
                     break;
-                }
-                av_packet_unref(pkt);
             }
             if (maxQueuedBytes_ > aOutput_.queuedBytes())
             {
@@ -76,25 +76,23 @@ int Player2::run(const char *filename)
                 if (ret == 0)
                 {
                     ret = processAudioPacket(pkt);
+                    av_packet_unref(pkt);
                     if (ret < 0)
                         break;
                 }
                 else if (ret == AVERROR(EAGAIN))
                     ;
-                else if (ret == AVERROR_EOF)
-                    aPktQueue_.finish();
+                else if (ret == AVERROR_EOF)    // has been finish
+                    ;
                 else
-                {
-                    demuxErr_.store(ret);
                     break;
-                }
     //            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
-                av_packet_unref(pkt);
             }
+            // TODO: what is this 'if' for?
             if (ret == AVERROR(EAGAIN))
-                ;   // TODO: what is this 'if' for?
-            else if (ret < 0)
-                break;
+                ret = 0;    // for tryPop
+//            else if (ret < 0)
+//                break;
             break;
         case State::Draining:
             // no more packet, need to drain aDecoder, vDecoder, aConverter
@@ -102,7 +100,7 @@ int Player2::run(const char *filename)
             {
                 ret = processAudioPacket(nullptr);
                 if (ret < 0)
-                    return ret;
+                    break;
                 isADecoderDrained_ = true;
                 isAConverterDrained_ = true;
             }
@@ -111,7 +109,7 @@ int Player2::run(const char *filename)
             {
                 ret = processVideoPacket(nullptr);
                 if (ret < 0)
-                    return ret;
+                    break;
                 isVDecoderDrained_ = true;
             }
             if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_
@@ -165,13 +163,12 @@ double Player2::videoFrameTime(const AVFrame *frame) const
 }
 
 static char title[] = "2026/12/16";
-// maybe return AVERROR_EOF or AVERROR(EAGAIN)
+// @return 0/other nagative err code, never return EAGAIN/EOF
 int Player2::processVideoPacket(AVPacket *packet)
 {
     // FIX :Current implementation will lost some frame
 
-    // sendPacket here maybe return AVERROR(EAGAIN)
-    // eg.1pkt  ---->   11frame, then codecCtx will store 6 frame
+    // @return 0/AVERROR(EINVAL/ENOMEM), never return EAGAIN/EOF, because receive in while loop
     int ret = vDecoder_.sendPacket(packet);
     if (ret < 0)
         return ret;
@@ -188,6 +185,7 @@ int Player2::processVideoPacket(AVPacket *packet)
     return 0;
 }
 
+// @return 0/other nagative err code(SDL/FFmpeg), never return EAGAIN/EOF
 int Player2::processAudioPacket(AVPacket *pkt)
 {
     int ret = aDecoder_.sendPacket(pkt);
@@ -215,7 +213,11 @@ int Player2::processAudioPacket(AVPacket *pkt)
         else if (ret == 0)
             break;
         else
-            queueAudioFrame(aConverter_.currentFrame());
+        {
+            ret = queueAudioFrame(aConverter_.currentFrame());
+            if (ret < 0)
+                return ret;
+        }
     }
     return 0;
 }

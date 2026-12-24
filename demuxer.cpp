@@ -26,6 +26,7 @@ int Demuxer::open(const char *filename)
     return ret;
 }
 
+// @return 0 if OK, < 0 on error or end of file
 int Demuxer::readPacket(AVPacket *packet)
 {
     return av_read_frame(formatCtx_, packet);
