@@ -18,7 +18,7 @@ using std::condition_variable;
 class PacketQueue:noncopyable
 {
 public:
-    PacketQueue(size_t capacity);
+    explicit PacketQueue(size_t capacity);
     ~PacketQueue();
 
     int push(AVPacket *pkt);

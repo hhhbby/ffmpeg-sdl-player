@@ -9,8 +9,13 @@
 #include "videodecoder2.h"
 
 #include "framequeue.h"
+#include "packetqueue.h"
 
 #include <chrono>
+#include <thread>
+using std::thread;
+#include <atomic>
+using std::atomic;
 
 class Player2
 {
@@ -18,6 +23,7 @@ public:
     using Clock = std::chrono::steady_clock;
     using Duration = std::chrono::duration<double>;
     Player2() = default;
+    ~Player2();
     int run(const char *filename);
 private:
     double masterClock() const;
@@ -35,6 +41,11 @@ private:
     int audioInit(const AVFrame &frame);
 
     int computeWaitMs();
+
+    void demuxLoop();
+    void reportDemuxErr(int err);
+
+    void stop();
 
     Demuxer demuxer_;
     SdlAudioOutput aOutput_;
@@ -66,6 +77,12 @@ private:
     bool isADecoderDrained_ = false;
     bool isVDecoderDrained_ = false;
     bool isAConverterDrained_ = false;
+
+    PacketQueue aPktQueue_{50};
+    PacketQueue vPktQueue_{30};
+    thread demuxThread_;
+
+    atomic<int> demuxErr_{0};
 };
 
 #endif // PLAYER2_H

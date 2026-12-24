@@ -2,6 +2,11 @@
 
 Uint32 Player2::maxQueuedBytes_ = INT_MAX;
 
+Player2::~Player2()
+{
+    stop();
+}
+
 int Player2::run(const char *filename)
 {
     int ret = demuxer_.open(filename);
@@ -15,9 +20,12 @@ int Player2::run(const char *filename)
     if (ret < 0)
         return ret;
 
-    AVPacket *packet = av_packet_alloc();
-    if (!packet)
+    AVPacket *pkt = av_packet_alloc();
+    if (!pkt)
+    {
         return AVERROR(ENOMEM);
+    }
+    demuxThread_ = thread(&Player2::demuxLoop, this);
 
     while (state_ != State::Finished)
     {
@@ -36,7 +44,7 @@ int Player2::run(const char *filename)
         case State::Reading:
             if (!vFrameQueue_.full() && maxQueuedBytes_ > aOutput_.queuedBytes())
             {
-                ret = demuxer_.readPacket(packet);
+                ret = demuxErr_.load();
                 if (ret == AVERROR_EOF)
                 {
                     state_ = State::Draining;
@@ -44,13 +52,43 @@ int Player2::run(const char *filename)
                 } else if (ret < 0)
                     return ret;
 
-                if (packet->stream_index == demuxer_.videoIdx())
-                    ret = processVideoPacket(packet);
-                else if (packet->stream_index == demuxer_.audioIdx())
-                    ret = processAudioPacket(packet);
+                ret = vPktQueue_.tryPop(pkt);
+                if (ret == 0)
+                {
+                    ret = processVideoPacket(pkt);
+                    if (ret < 0)
+                        break;
+                }
+                else if (ret == AVERROR(EAGAIN))
+                    ;
+                else if (ret == AVERROR_EOF)
+                    aPktQueue_.finish();
+                else
+                {
+                    demuxErr_.store(ret);
+                    break;
+                }
+                av_packet_unref(pkt);
+
+                ret = aPktQueue_.tryPop(pkt);
+                if (ret == 0)
+                {
+                    ret = processAudioPacket(pkt);
+                    if (ret < 0)
+                        break;
+                }
+                else if (ret == AVERROR(EAGAIN))
+                    ;
+                else if (ret == AVERROR_EOF)
+                    aPktQueue_.finish();
+                else
+                {
+                    demuxErr_.store(ret);
+                    break;
+                }
 
     //            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
-                av_packet_unref(packet);
+                av_packet_unref(pkt);
                 if (ret == AVERROR(EAGAIN))
                     ;   // TODO: what is this 'if' for?
                 else if (ret < 0)
@@ -81,7 +119,9 @@ int Player2::run(const char *filename)
             break;
         default:
             break;
-        }
+        } // after switch...case
+        if (ret < 0)
+            break;
 
         if (!vFrameQueue_.empty())
         {
@@ -92,7 +132,7 @@ int Player2::run(const char *filename)
 
 //        av_log(nullptr, AV_LOG_INFO, "after processFrame vFrameQueue_ size:%d\n",vFrameQueue_.size());
     }
-    av_packet_free(&packet);
+    av_packet_free(&pkt);
     av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
     av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
     av_log(nullptr, AV_LOG_INFO, "aQueued     size:%d\n", aOutput_.queuedBytes());
@@ -166,7 +206,6 @@ int Player2::processAudioPacket(AVPacket *pkt)
             return ret;
     }
 
-    // TODO: aConverter flush
     while (pkt == nullptr)
     {
         ret = aConverter_.flush();
@@ -290,4 +329,49 @@ int Player2::computeWaitMs()
     int retVal = aWaitMs < vWaitMs ? aWaitMs : vWaitMs;
     // don't return a nagative num
     return retVal > 0 ? retVal : 0;
+}
+
+void Player2::demuxLoop()
+{
+    AVPacket *pkt = av_packet_alloc();
+    if (!pkt)
+    {
+        reportDemuxErr(AVERROR(ENOMEM));
+        return;
+    }
+    while (true)
+    {
+        int ret = demuxer_.readPacket(pkt);
+        if (ret == AVERROR_EOF)
+        {
+            aPktQueue_.finish();
+            vPktQueue_.finish();
+            return;
+        } else if (ret < 0)
+        {
+            reportDemuxErr(ret);
+            return;
+        }
+
+        if (pkt->stream_index == demuxer_.audioIdx())
+            aPktQueue_.push(pkt);
+        else if (pkt->stream_index == demuxer_.videoIdx())
+            vPktQueue_.push(pkt);
+    }
+
+}
+
+void Player2::reportDemuxErr(int err)
+{
+    demuxErr_.store(err);
+    aPktQueue_.abort();
+    vPktQueue_.abort();
+}
+
+void Player2::stop()
+{
+    aPktQueue_.abort();
+    vPktQueue_.abort();
+    if (demuxThread_.joinable())
+        demuxThread_.join();
 }
