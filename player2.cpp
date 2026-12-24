@@ -42,16 +42,16 @@ int Player2::run(const char *filename)
 
         switch (state_) {
         case State::Reading:
-            if (!vFrameQueue_.full() && maxQueuedBytes_ > aOutput_.queuedBytes())
+            ret = demuxErr_.load();
+            if (ret == AVERROR_EOF)
             {
-                ret = demuxErr_.load();
-                if (ret == AVERROR_EOF)
-                {
-                    state_ = State::Draining;
-                    break;
-                } else if (ret < 0)
-                    return ret;
+                state_ = State::Draining;
+                break;
+            } else if (ret < 0)
+                return ret;
 
+            if (!vFrameQueue_.full())
+            {
                 ret = vPktQueue_.tryPop(pkt);
                 if (ret == 0)
                 {
@@ -62,14 +62,16 @@ int Player2::run(const char *filename)
                 else if (ret == AVERROR(EAGAIN))
                     ;
                 else if (ret == AVERROR_EOF)
-                    aPktQueue_.finish();
+                    vPktQueue_.finish();
                 else
                 {
                     demuxErr_.store(ret);
                     break;
                 }
                 av_packet_unref(pkt);
-
+            }
+            if (maxQueuedBytes_ > aOutput_.queuedBytes())
+            {
                 ret = aPktQueue_.tryPop(pkt);
                 if (ret == 0)
                 {
@@ -86,14 +88,13 @@ int Player2::run(const char *filename)
                     demuxErr_.store(ret);
                     break;
                 }
-
     //            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
                 av_packet_unref(pkt);
-                if (ret == AVERROR(EAGAIN))
-                    ;   // TODO: what is this 'if' for?
-                else if (ret < 0)
-                    return ret;
             }
+            if (ret == AVERROR(EAGAIN))
+                ;   // TODO: what is this 'if' for?
+            else if (ret < 0)
+                break;
             break;
         case State::Draining:
             // no more packet, need to drain aDecoder, vDecoder, aConverter
