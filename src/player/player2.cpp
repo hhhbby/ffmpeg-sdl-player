@@ -35,7 +35,7 @@ int Player2::run(const char *filename)
         SDL_Event e{};
         int waitMs = 0;
         if (state_ == State::Draining)
-            waitMs = 5;
+            waitMs = 0;
         else
             waitMs = computeWaitMs();
         if(SDL_WaitEventTimeout(&e, waitMs))
@@ -133,6 +133,8 @@ int Player2::run(const char *filename)
     }
     av_packet_free(&pkt);
     av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
+    av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
+    av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
     av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
     av_log(nullptr, AV_LOG_INFO, "aQueued     size:%d\n", aOutput_.queuedBytes());
 

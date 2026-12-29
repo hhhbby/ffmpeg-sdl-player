@@ -2,7 +2,7 @@
 #define PLAYER_H
 
 #include "videodecoder.h"
-#include "sdlvideooutput.h"
+#include "sdloutput/sdloutput/sdlaudiooutput.h|sdloutput/sdloutput/sdlvideooutput.h"
 
 #include <chrono>
 #include <algorithm>

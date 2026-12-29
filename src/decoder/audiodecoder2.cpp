@@ -1,18 +1,18 @@
-﻿#include "videodecoder2.h"
+﻿#include "decoder/audiodecoder2.h"
 
 static char av_error[AV_ERROR_MAX_STRING_SIZE] = {0};
 #define av_my_err2str(errnum) \
     av_make_error_string(av_error, AV_ERROR_MAX_STRING_SIZE, errnum)
 
-VideoDecoder2::VideoDecoder2():frame_(nullptr), codecCtx_(nullptr)
+AudioDecoder2::AudioDecoder2():frame_(nullptr), codecCtx_(nullptr)
 { }
 
-VideoDecoder2::~VideoDecoder2()
+AudioDecoder2::~AudioDecoder2()
 {
     close();
 }
 
-int VideoDecoder2::open(const AVStream *stream)
+int AudioDecoder2::open(const AVStream *stream)
 {
     close();
     int ret = openImpl(stream);
@@ -24,17 +24,17 @@ int VideoDecoder2::open(const AVStream *stream)
     return ret;
 }
 
-int VideoDecoder2::sendPacket(AVPacket *packet)
+int AudioDecoder2::sendPacket(AVPacket *packet)
 {
     return avcodec_send_packet(codecCtx_, packet);
 }
 
-int VideoDecoder2::receiveFrame()
+int AudioDecoder2::receiveFrame()
 {
     return avcodec_receive_frame(codecCtx_, frame_);
 }
 
-int VideoDecoder2::openImpl(const AVStream *stream)
+int AudioDecoder2::openImpl(const AVStream *stream)
 {
     AVCodec *codec = avcodec_find_decoder(stream->codecpar->codec_id);
     frame_ = av_frame_alloc();
@@ -50,7 +50,7 @@ int VideoDecoder2::openImpl(const AVStream *stream)
         return ret;
 }
 
-void VideoDecoder2::close() noexcept
+void AudioDecoder2::close() noexcept
 {
     av_frame_free(&frame_);
     avcodec_free_context(&codecCtx_);

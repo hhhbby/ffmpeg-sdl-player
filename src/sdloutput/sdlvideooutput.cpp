@@ -1,4 +1,4 @@
-﻿#include "sdlvideooutput.h"
+﻿#include "sdloutput/sdlvideooutput.h"
 
 SdlVideoOutput::SdlVideoOutput():
     window_(nullptr),

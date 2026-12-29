@@ -1,15 +1,15 @@
 ﻿#ifndef PLAYER2_H
 #define PLAYER2_H
 
-#include "demuxer.h"
-#include "sdlaudiooutput.h"
-#include "sdlvideooutput.h"
-#include "audioconverter.h"
-#include "audiodecoder2.h"
-#include "videodecoder2.h"
+#include "demuxer/demuxer.h"
+#include "sdloutput/sdlaudiooutput.h"
+#include "sdloutput/sdlvideooutput.h"
+#include "converter/audioconverter.h"
+#include "decoder/audiodecoder2.h"
+#include "decoder/videodecoder2.h"
 
-#include "framequeue.h"
-#include "packetqueue.h"
+#include "queue/framequeue.h"
+#include "queue/packetqueue.h"
 
 #include <chrono>
 #include <thread>

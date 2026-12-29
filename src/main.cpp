@@ -1,10 +1,10 @@
-﻿#include "player2.h"
+﻿#include "player/player2.h"
 
-#include "sdlaudiooutput.h"
-#include "audiodecoder.h"
-#include "audioconverter.h"
-#include "demuxer.h"
-#include "videodecoder2.h"
+#include "sdloutput/sdlvideooutput.h"
+#include "decoder/audiodecoder.h"
+#include "converter/audioconverter.h"
+#include "demuxer/demuxer.h"
+#include "decoder/videodecoder2.h"
 
 #include <iostream>
 
