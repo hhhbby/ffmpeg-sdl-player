@@ -34,26 +34,23 @@ int Player2::run(const char *filename)
             break;
         SDL_Event e{};
         int waitMs = 0;
-        if (state_ == State::Draining)
+        if (paused_)
+            waitMs = 1000;
+        else if (state_ == State::Draining)
             waitMs = 0;
         else
             waitMs = computeWaitMs();
         if(SDL_WaitEventTimeout(&e, waitMs))
 //        while (SDL_WaitEventTimeout(&e, waitMs))  use while will cause loop in same waitMs
         {
-            if (e.type == SDL_QUIT)
-                break;
+            handleEvent(e);
 //            av_log(nullptr, AV_LOG_INFO, "new event:%d", e.type);
         }
-
+        if (paused_)
+            continue;
         switch (state_) {
         case State::Reading:
-            if (aPktQueue_.finished() && vPktQueue_.finished())
-            {
-                state_ = State::Draining;
-                break;
-            }
-            if (!vFrameQueue_.full())
+            if (!vFrameQueue_.full() && !isVDecoderDrained_)
             {
                 ret = vPktQueue_.tryPop(pkt);
                 if (ret == 0)
@@ -64,13 +61,18 @@ int Player2::run(const char *filename)
                         break;
                 }
                 else if (ret == AVERROR(EAGAIN))
-                    ;
+                    ret = 0;
                 else if (ret == AVERROR_EOF)    // has been finish
-                    ;
+                {
+                    ret = processVideoPacket(nullptr);
+                    if (ret < 0)
+                        break;
+                    isVDecoderDrained_ = true;
+                }
                 else
                     break;
             }
-            if (maxQueuedBytes_ > aOutput_.queuedBytes())
+            if (maxQueuedBytes_ > aOutput_.queuedBytes() && !isADecoderDrained_)
             {
                 ret = aPktQueue_.tryPop(pkt);
                 if (ret == 0)
@@ -81,9 +83,15 @@ int Player2::run(const char *filename)
                         break;
                 }
                 else if (ret == AVERROR(EAGAIN))
-                    ;
+                    ret = 0;
                 else if (ret == AVERROR_EOF)    // has been finish
-                    ;
+                {
+                    ret = processAudioPacket(nullptr);
+                    if (ret < 0)
+                        break;
+                    isADecoderDrained_ = true;
+                    isAConverterDrained_ = true;
+                }
                 else
                     break;
     //            av_log(nullptr, AV_LOG_INFO, "after processPacket vFrameQueue_ size:%d\n",vFrameQueue_.size());
@@ -93,27 +101,12 @@ int Player2::run(const char *filename)
                 ret = 0;    // for tryPop
 //            else if (ret < 0)
 //                break;
+            if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_)
+                state_ = State::Draining;
             break;
         case State::Draining:
-            // no more packet, need to drain aDecoder, vDecoder, aConverter
-            if (!isADecoderDrained_)
-            {
-                ret = processAudioPacket(nullptr);
-                if (ret < 0)
-                    break;
-                isADecoderDrained_ = true;
-                isAConverterDrained_ = true;
-            }
-
-            if (!isVDecoderDrained_)
-            {
-                ret = processVideoPacket(nullptr);
-                if (ret < 0)
-                    break;
-                isVDecoderDrained_ = true;
-            }
-            if (isADecoderDrained_ && isAConverterDrained_ && isVDecoderDrained_
-                    && aOutput_.queuedBytes() == 0 && vFrameQueue_.size() == 0)
+            // Draining just wait for the rest of the picture and sound to complete
+            if (aOutput_.queuedBytes() == 0 && vFrameQueue_.size() == 0)
                 state_ = State::Finished;
             break;
         default:
@@ -133,8 +126,8 @@ int Player2::run(const char *filename)
     }
     av_packet_free(&pkt);
     av_log(nullptr, AV_LOG_INFO, "ret:%d\n",ret);
-    av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
-    av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
+    av_log(nullptr, AV_LOG_INFO, "aPktQueue_ size:%d\n", aPktQueue_.size());
+    av_log(nullptr, AV_LOG_INFO, "vPktQueue_ size:%d\n", vPktQueue_.size());
     av_log(nullptr, AV_LOG_INFO, "vFrameQueue size:%d\n", vFrameQueue_.size());
     av_log(nullptr, AV_LOG_INFO, "aQueued     size:%d\n", aOutput_.queuedBytes());
 
@@ -379,4 +372,32 @@ void Player2::stop()
     vPktQueue_.abort();
     if (demuxThread_.joinable())
         demuxThread_.join();
+}
+
+void Player2::togglePause()
+{
+    if (!paused_)
+    {
+        paused_ = true;
+        pauseStart_ = Clock::now();
+    } else {
+        paused_ = false;
+        // start_ += std::chrono::duration<double>(Clock::now() - pauseStart_);
+        start_ += (Clock::now() - pauseStart_);
+    }
+}
+
+void Player2::handleEvent(const SDL_Event &e)
+{
+    if (e.type == SDL_KEYDOWN && e.key.repeat == 0)
+    {
+        if (e.key.keysym.sym == SDLK_SPACE)
+        {
+            togglePause();
+        }
+    }
+    else if (e.type == SDL_QUIT)
+    {
+        state_ = State::Finished;
+    }
 }

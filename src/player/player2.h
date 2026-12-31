@@ -47,6 +47,9 @@ private:
 
     void stop();
 
+    void togglePause();
+    void handleEvent(const SDL_Event &e);
+
     Demuxer demuxer_;
     SdlAudioOutput aOutput_;
     SdlVideoOutput vOutput_;
@@ -55,7 +58,6 @@ private:
 
     AudioConverter aConverter_;
 
-    // TODO:study initialize method
     FrameQueue vFrameQueue_{10};
     Clock::time_point start_ = Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Player2::Clock::now();   // start time in this round
     int64_t clockBasePts_ = AV_NOPTS_VALUE;
@@ -78,11 +80,14 @@ private:
     bool isVDecoderDrained_ = false;
     bool isAConverterDrained_ = false;
 
-    PacketQueue aPktQueue_{50};
     PacketQueue vPktQueue_{30};
+    PacketQueue aPktQueue_{50};
     thread demuxThread_;
 
     atomic<int> demuxErr_{0};
+
+    bool paused_ = false;
+    Clock::time_point pauseStart_;
 };
 
 #endif // PLAYER2_H
